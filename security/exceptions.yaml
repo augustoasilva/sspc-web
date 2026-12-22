@@ -5,82 +5,103 @@
 exceptions:
   - id: CVE-2026-116587
     scope: image
-    target: usr/bin/caddy in caddy:2.11.7 (go-jose v3 and v4)
+    target: usr/bin/caddy in caddy:2.11.9 (github.com/go-jose/go-jose/v3)
     rationale: >-
-      The Caddy 2.11.7 binary is built with go1.26.8 and bundles go-jose; the fixed go-jose v4.1.6 is not in
-      the pinned release. No newer Caddy release exists on Docker Hub (2.11.7 is the newest tag).
+      Denial of service through crafted RSA parameters in JWKs. Fixed only in go-jose v4.1.6; the v3
+      module in the Caddy binary has no fixed version. No released Caddy image newer than 2.11.9 carries
+      the fix.
     compensating_controls: >-
-      The site and app serve static files only, and the configuration uses no JWT or JOSE directive. The
-      Caddy admin API is off (admin off) and the server speaks HTTP/1.1 only (protocols h1). The image runs read-only,
-      as UID 65532, with all capabilities dropped and no-new-privileges. Its only exposure is the home LAN
-      while the test stack runs.
+      Neither Caddyfile uses a JWT or JOSE directive, and auto_https is off, so no untrusted JWK is
+      parsed. Read-only, UID 65532, all capabilities dropped, no-new-privileges. Only the home LAN can
+      reach the stack.
     approver: Augusto Silva (owner)
-    approved: 2026-11-02
-    expires: 2026-12-02
-  - id: CVE-2026-78669
+    approved: 2026-12-22
+    expires: 2027-01-21
+  - id: CVE-2026-116591
     scope: image
-    target: usr/bin/caddy in caddy:2.11.7 (golang.org/x/net and Go net/http HTTP/2)
+    target: usr/bin/caddy in caddy:2.11.9 (github.com/klauspost/compress)
     rationale: >-
-      The HTTP/2 SETTINGS-frame denial of service in golang.org/x/net (fixed in 0.60.0, the pinned Caddy
-      binary has 0.59.0) and in the Go standard library net/http/internal/http2. The fixed toolchain is not in
-      the pinned Caddy release.
+      Crash while decoding crafted zstd input. The binary has v1.20.1; the fix is v1.20.2. No released
+      Caddy image newer than 2.11.9 carries the fix.
     compensating_controls: >-
-      HTTP/2 is not served: both Caddyfiles set protocols h1, so the SETTINGS frames of this CVE are not
-      processed. Admin API off. Read-only, non-root, no capabilities, no-new-privileges. Only the home LAN can
-      reach the stack, and only during the test period.
+      Only static files are served; neither Caddyfile decompresses request bodies or proxies compressed
+      responses. Read-only, UID 65532, all capabilities dropped, no-new-privileges. Only the home LAN can
+      reach the stack.
     approver: Augusto Silva (owner)
-    approved: 2026-11-02
-    expires: 2026-12-02
-  - id: CVE-2026-111943
-    scope: image
-    target: usr/bin/caddy in caddy:2.11.7 (Go standard library crypto/x509)
-    rationale: >-
-      crypto/x509 accepts untrusted intermediate certificates in the Go standard library used to build the
-      pinned Caddy binary (go1.26.8). The fixed versions are go1.26.10 and go1.27.3.
-    compensating_controls: >-
-      Caddy makes no outbound TLS connections and verifies no client certificates; it terminates no TLS in
-      these images (auto_https off, TLS ends at the edge). Admin API off. Read-only, non-root, no capabilities.
-    approver: Augusto Silva (owner)
-    approved: 2026-11-02
-    expires: 2026-12-02
-  - id: CVE-2026-78667
-    scope: image
-    target: usr/bin/caddy in caddy:2.11.7 (Go standard library net/http, Range headers)
-    rationale: >-
-      Denial of service through crafted HTTP Range headers in the Go standard library net/http used to build
-      the pinned Caddy binary (go1.26.8). The fixed versions are go1.26.9 and go1.27.2. The static file server
-      answers Range requests, so the path is reachable; the exposure is accepted for the test period.
-    compensating_controls: >-
-      Only static files are served; the file server cannot run code. Read-only, non-root, no capabilities,
-      no-new-privileges, the image is replaced by a rebuild at the next Caddy release. Only the home LAN can
-      reach the stack, and only during the test period.
-    approver: Augusto Silva (owner)
-    approved: 2026-11-02
-    expires: 2026-12-02
-  - id: CVE-2026-97031
-    scope: image
-    target: usr/bin/caddy in caddy:2.11.7 (Go standard library crypto/tls, Encrypted Client Hello)
-    rationale: >-
-      A denial of service through multiple ECH outer extension references in crypto/tls of the Go standard
-      library used to build the pinned Caddy binary (go1.26.8). The scan lists no fixed version for it.
-    compensating_controls: >-
-      TLS is not terminated in these images (auto_https off; TLS ends at the edge), so the ECH code is not
-      reached through the image. Admin API off. Read-only, non-root, no capabilities, no-new-privileges.
-    approver: Augusto Silva (owner)
-    approved: 2026-11-02
-    expires: 2026-12-02
+    approved: 2026-12-22
+    expires: 2027-01-21
   - id: CVE-2026-78661
     scope: image
-    target: usr/bin/caddy in caddy:2.11.8 (golang.org/x/net/html)
+    target: usr/bin/caddy in caddy:2.11.9 (golang.org/x/net/html)
     rationale: >-
-      The pinned Caddy 2.11.8 binary contains golang.org/x/net v0.60.0; the latest upstream Caddy release
-      (2.11.9) still declares v0.60.0, while this finding is fixed in v0.62.0. No released Caddy image
-      currently contains the fix.
+      Denial of service in the HTML parser. The binary has golang.org/x/net v0.60.0; the fix is v0.62.0.
+      No released Caddy image newer than 2.11.9 carries the fix.
     compensating_controls: >-
-      The app and site Caddyfiles serve static files only and do not invoke the vulnerable HTML parser;
-      neither config uses the templates handler. HTTP/2 and the admin API are disabled. The images run
-      read-only as UID 65532 with all capabilities dropped and no-new-privileges. Remove this exception
-      when a Caddy image with golang.org/x/net v0.62.0 or later is available.
+      Neither Caddyfile uses the templates handler, so no untrusted HTML is parsed. Read-only, UID 65532,
+      all capabilities dropped, no-new-privileges. Only the home LAN can reach the stack.
     approver: Augusto Silva (owner)
-    approved: 2026-11-22
-    expires: 2026-12-22
+    approved: 2026-12-22
+    expires: 2027-01-21
+  - id: CVE-2026-97044
+    scope: image
+    target: usr/bin/caddy in caddy:2.11.9 (golang.org/x/net and Go standard library (IDNA hostname conversion))
+    rationale: >-
+      Excessive CPU use on long invalid Unicode hostnames. Fixed in golang.org/x/net v0.64.0 and Go
+      1.27.5; the binary has v0.60.0 and go1.27.3. No released Caddy image newer than 2.11.9 carries the
+      fix.
+    compensating_controls: >-
+      Caddy makes no outbound requests here (no reverse_proxy, auto_https off) and the sites have no host
+      matcher. Read-only, UID 65532, all capabilities dropped, no-new-privileges. Only the home LAN can
+      reach the stack.
+    approver: Augusto Silva (owner)
+    approved: 2026-12-22
+    expires: 2027-01-21
+  - id: CVE-2026-97048
+    scope: image
+    target: usr/bin/caddy in caddy:2.11.9 (Go standard library (MIME header parameters))
+    rationale: >-
+      Excessive allocations parsing Content-Type or Content-Disposition parameters. Fixed in Go 1.27.5;
+      the binary has go1.27.3. No released Caddy image newer than 2.11.9 carries the fix.
+    compensating_controls: >-
+      The static file server parses no forms or multipart bodies and there is no reverse_proxy. Read-only,
+      UID 65532, all capabilities dropped, no-new-privileges. Only the home LAN can reach the stack.
+    approver: Augusto Silva (owner)
+    approved: 2026-12-22
+    expires: 2027-01-21
+  - id: CVE-2026-97049
+    scope: image
+    target: usr/bin/caddy in caddy:2.11.9 (Go standard library (multipart Content-Disposition))
+    rationale: >-
+      A long Content-Disposition header can pin memory beyond the parsing limits. Fixed in Go 1.27.5; the
+      binary has go1.27.3. No released Caddy image newer than 2.11.9 carries the fix.
+    compensating_controls: >-
+      The static file server reads no multipart bodies. Read-only, UID 65532, all capabilities dropped,
+      no-new-privileges. Only the home LAN can reach the stack.
+    approver: Augusto Silva (owner)
+    approved: 2026-12-22
+    expires: 2027-01-21
+  - id: CVE-2026-97050
+    scope: image
+    target: usr/bin/caddy in caddy:2.11.9 (Go standard library (encoding/json))
+    rationale: >-
+      Malicious JSON input can create a large number of decode errors. Fixed in Go 1.27.5; the binary has
+      go1.27.3. No released Caddy image newer than 2.11.9 carries the fix.
+    compensating_controls: >-
+      Caddy decodes only its own configuration; the admin API is off, so no JSON comes from the network.
+      Read-only, UID 65532, all capabilities dropped, no-new-privileges. Only the home LAN can reach the
+      stack.
+    approver: Augusto Silva (owner)
+    approved: 2026-12-22
+    expires: 2027-01-21
+  - id: CVE-2026-97053
+    scope: image
+    target: usr/bin/caddy in caddy:2.11.9 (Go standard library (net/http client with an HTTPS proxy))
+    rationale: >-
+      An HTTPS proxy can observe requests of a client that uses it. Fixed in Go 1.27.5; the binary has
+      go1.27.3. No released Caddy image newer than 2.11.9 carries the fix.
+    compensating_controls: >-
+      Caddy sends no outbound requests here and no proxy is configured. Read-only, UID 65532, all
+      capabilities dropped, no-new-privileges. Only the home LAN can reach the stack.
+    approver: Augusto Silva (owner)
+    approved: 2026-12-22
+    expires: 2027-01-21
