@@ -1,6 +1,6 @@
 # Site image (contracts/http-serving.md §Site). Static files only: there is no build stage, and the
 # named COPY lines below are the whole of /srv (SEC-005). Never COPY . . here.
-FROM caddy:2.11.9@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b
+FROM caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
 # Patched Alpine packages with the fixed versions of the CI scan (brotli, busybox, curl, openssl): the base image is pinned,
 # so these packages are upgraded explicitly. Remove this line when the pinned Caddy image carries them.
 RUN apk upgrade --no-cache brotli-libs busybox busybox-binsh curl libcrypto3 libcurl libssl3 ssl_client
