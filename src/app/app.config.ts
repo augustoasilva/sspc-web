@@ -1,6 +1,8 @@
 import { ApplicationConfig, provideBrowserGlobalErrorListeners, provideEnvironmentInitializer, inject, isDevMode } from '@angular/core';
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { provideRouter } from '@angular/router';
 import { routes } from './app.routes';
+import { authInterceptor } from './core/auth/auth-interceptor';
 import { provideServiceWorker } from '@angular/service-worker';
 import { isSecureOrigin } from './core/secure-context';
 import { StoragePersistence } from './core/storage-persistence';
@@ -9,6 +11,7 @@ export const appConfig: ApplicationConfig = {
   providers: [
     provideBrowserGlobalErrorListeners(),
     provideRouter(routes),
+    provideHttpClient(withInterceptors([authInterceptor])),
     // Asks once for persistent storage at start-up; never blocks the app (SEC-012).
     provideEnvironmentInitializer(() => {
       void inject(StoragePersistence).request();

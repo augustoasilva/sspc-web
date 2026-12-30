@@ -38,6 +38,22 @@ export default defineConfig([
     },
   },
 
+  // These paths handle credentials, identity or a person's text: they log nothing (FR-044).
+  {
+    files: [
+      'src/app/core/auth/**/*.ts',
+      'src/app/core/db/**/*.ts',
+      'src/app/core/app-update.ts',
+      'src/app/core/typing-pause.ts',
+      'src/app/core/unsaved-work.ts',
+      'src/app/features/auth/**/*.ts',
+      'src/app/features/about/**/*.ts',
+    ],
+    rules: {
+      'no-console': 'error',
+    },
+  },
+
   // Boundaries (Principle IV). The paths below are matched by `no-restricted-imports`.
   {
     files: ['src/app/ui/**/*.ts'],

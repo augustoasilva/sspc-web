@@ -139,6 +139,8 @@ Card radius (Stitch 12 light, 28 dark → 28 both); tap target of the reveal but
 
 No form, state-management, HTTP or utility library is added. The generator declares a TypeScript 5 peer range. A package-scoped npm override uses the project’s TypeScript 6 version, verified by generating the declaration and checking it for drift.
 
+**Bundle cost (measured 2026-12-30, end of tasks Phase 2)**: the initial bundle went from 332.95 kB to 455.87 kB raw (estimated transfer 77.80 kB to 112.77 kB) with Dexie and the HTTP client loaded by the shell. This is over the 400 kB warning budget and under the 600 kB error budget; task T070 decides whether Dexie moves behind a lazy boundary.
+
 ## R-03 API types and the `Error` enum mismatch (Verified, cross-repository)
 
 `npm run api:types` runs `openapi-typescript ../sspc-api/api/openapi.yaml -o src/app/core/api/schema.d.ts`; the file is committed and a CI step regenerates it and fails on a diff (Principle IX), but only when the sibling file is available, so the CI step is a task to design with the pipeline (the sibling repository is not checked out in this repository's workflow today); until then `api:types` is a developer script and the review compares the diff.
