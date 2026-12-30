@@ -105,7 +105,7 @@ Card radius (Stitch 12 light, 28 dark → 28 both); tap target of the reveal but
 | `openapi-typescript` 7 | dev | Principle X requires generated types; it emits a single `.d.ts` | hand-written types (drift); a client generator (adds runtime code the constitution does not allow) |
 | `fake-indexeddb` 6 | dev | Principle VII: Dexie is tested only through it | mocking Dexie (tests would stop checking real behaviour) |
 
-No form, state-management, HTTP or utility library is added.
+No form, state-management, HTTP or utility library is added. The generator declares a TypeScript 5 peer range. A package-scoped npm override uses the project’s TypeScript 6 version, verified by generating the declaration and checking it for drift.
 
 ## R-03 API types and the `Error` enum mismatch (Verified, cross-repository)
 
@@ -190,5 +190,5 @@ Table-driven suites: `Auth` (restore with cache, restore without cache and onlin
 ## Open items for the owner
 
 1. Stitch gate G-1: G-1a, G-1b and G-1c are decided (the agent creates or edits the screens in Stitch, asking before each call; task T005); G-1d is settled without a Stitch write. The proposed copy in R-01 is the starting text.
-2. Request to `sspc-api`: add `too_many_attempts` and `source_unavailable` to the `Error.error` enum in `openapi.yaml` (R-03).
-3. Decide whether the CI should regenerate the API types (needs the sibling repository checked out in the workflow) (R-03).
+2. Request to `sspc-api`: add `too_many_attempts` and `source_unavailable` to the `Error.error` enum in `api/openapi.yaml` (R-03). The client decides by HTTP status regardless of when the enum is updated.
+3. Decide whether CI should regenerate the API types and fail on drift. That check requires the workflow to check out `sspc-api` at `../sspc-api` (R-03).

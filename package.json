@@ -16,7 +16,8 @@
     "audit": "node scripts/policy/npm-audit.mjs",
     "start": "ng serve",
     "watch": "ng build --watch --configuration development",
-    "test:watch": "ng test"
+    "test:watch": "ng test",
+    "api:types": "openapi-typescript ../sspc-api/api/openapi.yaml -o src/app/core/api/schema.d.ts"
   },
   "private": true,
   "packageManager": "npm@11.19.0",
@@ -30,6 +31,7 @@
     "@angular/router": "^22.3.4",
     "@angular/service-worker": "^22.3.4",
     "@lucide/angular": "1.94.0",
+    "dexie": "4.4.7",
     "rxjs": "~7.8.0",
     "tslib": "^2.3.0"
   },
@@ -41,7 +43,9 @@
     "angular-eslint": "^22.8.0",
     "axe-core": "4.14.1",
     "eslint": "^10.17.0",
+    "fake-indexeddb": "6.2.5",
     "jsdom": "^31.3.0",
+    "openapi-typescript": "7.13.0",
     "postcss-scss": "4.0.9",
     "prettier": "^3.10.3",
     "style-dictionary": "5.8.1",
@@ -54,6 +58,9 @@
   "overrides": {
     "@google/design.md": {
       "zod": "^4.6.6"
+    },
+    "openapi-typescript": {
+      "typescript": "$typescript"
     }
   }
 }

@@ -12,12 +12,15 @@ export class FakeSwUpdate {
   readonly versionUpdates = new Subject<VersionEvent>();
   readonly unrecoverable = new Subject<UnrecoverableStateEvent>();
   checkCount = 0;
+  checkResult: boolean | 'reject' = true;
   activateCount = 0;
   activateResult: 'resolve' | 'reject' = 'resolve';
 
   checkForUpdate(): Promise<boolean> {
     this.checkCount += 1;
-    return Promise.resolve(true);
+    return this.checkResult === 'reject'
+      ? Promise.reject(new Error('update check failed'))
+      : Promise.resolve(this.checkResult);
   }
 
   activateUpdate(): Promise<boolean> {
@@ -55,6 +58,55 @@ export class FakeConnectivity {
 export class FakeSecureContext {
   secure = true;
   readonly message = 'Conexão insegura. Abra o endereço HTTPS confiável para instalar e usar offline.';
+}
+
+export class FakeUnsavedSource {
+  readonly dirty = signal(true);
+  flushResult: 'resolve' | 'reject';
+  readonly flush?: () => Promise<void>;
+
+  constructor(result: 'resolve' | 'reject' | 'absent' = 'resolve') {
+    this.flushResult = result === 'reject' ? 'reject' : 'resolve';
+    if (result !== 'absent') {
+      this.flush = async () => {
+        if (this.flushResult === 'reject') {
+          throw new Error('save failed');
+        }
+        this.dirty.set(false);
+      };
+    }
+  }
+}
+
+export class FakeTypingPause {
+  private readonly waiters: (() => void)[] = [];
+
+  idle(): Promise<void> {
+    return new Promise<void>((resolve) => this.waiters.push(resolve));
+  }
+
+  resolve(): void {
+    for (const resolve of this.waiters.splice(0)) {
+      resolve();
+    }
+  }
+}
+
+export class FakeBroadcast<T = unknown> {
+  readonly posted: T[] = [];
+  onmessage: ((event: MessageEvent<T>) => void) | null = null;
+
+  postMessage(message: T): void {
+    this.posted.push(structuredClone(message));
+  }
+
+  receive(message: T): void {
+    this.onmessage?.(new MessageEvent('message', { data: structuredClone(message) }));
+  }
+
+  close(): void {
+    this.onmessage = null;
+  }
 }
 
 // Fake navigator.storage for StoragePersistence.

@@ -10,7 +10,7 @@ const uiMessage =
   'sibling ui component by a one-level relative path (constitution Principle IV).';
 
 export default defineConfig([
-  globalIgnores(['dist/', '.angular/', 'node_modules/', 'coverage/']),
+  globalIgnores(['dist/', 'build/', '.angular/', 'node_modules/', 'coverage/', '**/*.min.js', 'src/app/core/api/schema.d.ts']),
 
   {
     files: ['src/**/*.ts'],

@@ -2,6 +2,7 @@
 
 # Compiled output
 /dist
+/build
 /tmp
 /out-tsc
 /bazel-out
@@ -10,6 +11,7 @@
 /node_modules
 npm-debug.log
 yarn-error.log
+*.log
 
 # IDEs and editors
 .idea/
@@ -42,6 +44,8 @@ __screenshots__/
 # System files
 .DS_Store
 Thumbs.db
+*.tmp
+*.swp
 
 # Speckit Github
 .agents
