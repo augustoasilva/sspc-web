@@ -2,7 +2,7 @@
 // local copy; the password is only an argument and a request body. Nothing is logged, and no
 // error object is kept (FR-044).
 import { HttpClient, HttpErrorResponse, HttpResponse } from '@angular/common/http';
-import { Injectable, inject, signal } from '@angular/core';
+import { DestroyRef, Injectable, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { firstValueFrom, timeout } from 'rxjs';
 import type { components } from '../api/schema';
@@ -26,6 +26,8 @@ export type SignInResult =
 
 export const LOGIN_TIMEOUT_MS = 20_000;
 export const ME_TIMEOUT_MS = 10_000;
+// The least time between the starts of two confirmations (FR-011).
+export const CONFIRM_SPACING_MS = 30_000;
 
 @Injectable({ providedIn: 'root' })
 export class Auth {
@@ -35,6 +37,7 @@ export class Auth {
   private readonly connectivity = inject(Connectivity);
   private readonly secureContext = inject(SecureContext);
   private readonly router = inject(Router);
+  private readonly destroyRef = inject(DestroyRef);
 
   private readonly statusState = signal<AuthStatus>('restoring');
   private readonly userState = signal<SavedUser | null>(null);
@@ -47,10 +50,63 @@ export class Auth {
 
   private restoring: Promise<void> | undefined;
   private signingIn = false;
+  // Counts changes of account, so that an answer asked for before one is not applied to it.
+  private generation = 0;
+  private watching = false;
+  private checking: Promise<void> | undefined;
+  private lastCheckStart = -Infinity;
+  private trailingCheck: ReturnType<typeof setTimeout> | undefined;
+  private guardCheck: Promise<void> | undefined;
+
+  constructor() {
+    this.destroyRef.onDestroy(() => clearTimeout(this.trailingCheck));
+  }
 
   // Reads the saved identity, once. It makes no request.
   restore(): Promise<void> {
     return (this.restoring ??= this.readSaved());
+  }
+
+  // Asks the server, in the background, who is signed in. A `200` refreshes the saved copy, or
+  // rebuilds it; no other answer changes anything, and a `401` is the interceptor's to act on.
+  confirm(): Promise<void> {
+    if (!this.connectivity.online()) return Promise.resolve();
+    const wait = this.lastCheckStart + CONFIRM_SPACING_MS - Date.now();
+    if (this.checking || wait > 0) {
+      this.trailingCheck ??= setTimeout(
+        () => {
+          this.trailingCheck = undefined;
+          void this.confirm();
+        },
+        wait > 0 ? wait : CONFIRM_SPACING_MS,
+      );
+      return this.checking ?? Promise.resolve();
+    }
+    return this.check(ME_TIMEOUT_MS);
+  }
+
+  // Called once the first screen is shown: confirms a restored identity, then again on each
+  // return to the foreground or to the network. There is no periodic check.
+  startConfirming(): void {
+    if (this.watching) return;
+    this.watching = true;
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') void this.confirm();
+    };
+    const onOnline = () => void this.confirm();
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('online', onOnline);
+    this.destroyRef.onDestroy(() => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('online', onOnline);
+    });
+    if (this.statusState() === 'authenticated' && !this.confirmedState()) void this.confirm();
+  }
+
+  // For the guard, when nothing is saved: the cookie may still be good. It asks once per run.
+  identityCheck(timeoutMs: number): Promise<void> {
+    if (!this.connectivity.online()) return Promise.resolve();
+    return (this.guardCheck ??= this.check(timeoutMs));
   }
 
   // `onLoginSettled` runs as soon as the login request has ended, before the identity is asked
@@ -101,13 +157,41 @@ export class Auth {
     }
   }
 
+  // One request at a time: a second caller shares the one in flight.
+  private check(timeoutMs: number): Promise<void> {
+    return (this.checking ??= this.applyIdentity(timeoutMs).finally(() => {
+      this.checking = undefined;
+    }));
+  }
+
+  private async applyIdentity(timeoutMs: number): Promise<void> {
+    this.lastCheckStart = Date.now();
+    const generation = this.generation;
+    const stale = () => generation !== this.generation || this.signingIn;
+    try {
+      const user = await this.fetchMe(timeoutMs);
+      if (!user || stale()) return;
+      if (!isSameUser(this.userState(), user)) await this.meta.saveUser(user);
+      if (stale()) return;
+      this.establish(user);
+      this.confirmedState.set(true);
+    } catch {
+      // Not an answer about the session: everything stays as it is (FR-015).
+    }
+  }
+
+  // Null when the answer is not the identity.
+  private async fetchMe(timeoutMs: number): Promise<SavedUser | null> {
+    const response = await firstValueFrom(
+      this.http.get<unknown>('/api/v1/me', { observe: 'response' }).pipe(timeout(timeoutMs)),
+    );
+    return isRedirected(response) ? null : readMe(response.body);
+  }
+
   // Asks who signed in; only a complete answer saves anything.
   private async identify(): Promise<SignInResult> {
     try {
-      const response = await firstValueFrom(
-        this.http.get<unknown>('/api/v1/me', { observe: 'response' }).pipe(timeout(ME_TIMEOUT_MS)),
-      );
-      const user = isRedirected(response) ? null : readMe(response.body);
+      const user = await this.fetchMe(ME_TIMEOUT_MS);
       if (!user) return { outcome: 'unavailable' };
       const returnTo = await this.meta.readReturnTo(user.id);
       await this.meta.saveUser(user);
@@ -125,10 +209,15 @@ export class Auth {
   }
 
   private establish(user: SavedUser): void {
+    if (this.userState()?.id !== user.id) this.generation += 1;
     this.unsaved.setOwner(user.id);
     this.userState.set(user);
     this.statusState.set('authenticated');
   }
+}
+
+function isSameUser(saved: SavedUser | null, user: SavedUser): boolean {
+  return saved?.id === user.id && saved.name === user.name && saved.email === user.email;
 }
 
 function isRedirected(response: HttpResponse<unknown>): boolean {

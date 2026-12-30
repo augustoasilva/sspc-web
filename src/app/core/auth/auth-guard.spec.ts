@@ -95,6 +95,33 @@ describe('guards', () => {
 
   it.each([
     {
+      name: 'given nothing cached and me confirms, then the route is allowed',
+      input: { status: 'unauthenticated' as const, confirms: true },
+      output: { result: true as boolean | string, checks: [5_000] },
+    },
+    {
+      name: 'given nothing cached and me does not confirm, then they go to sign-in',
+      input: { status: 'unauthenticated' as const, confirms: false },
+      output: { result: '/entrar', checks: [5_000] },
+    },
+    {
+      name: 'given a cached person, then no check is made',
+      input: { status: 'authenticated' as const, confirms: false },
+      output: { result: true, checks: [] },
+    },
+  ])('$name', async ({ input, output }) => {
+    // given
+    auth.status.set(input.status);
+    auth.identityConfirms = input.confirms;
+    // when
+    const result = await run(authGuard, '/sobre');
+    // then
+    expect(shown(result)).toBe(output.result);
+    expect(auth.identityChecks).toEqual(output.checks);
+  });
+
+  it.each([
+    {
       name: 'given a signed-in person, then sign-in goes home',
       input: 'authenticated',
       output: '/',

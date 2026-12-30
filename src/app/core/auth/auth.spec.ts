@@ -327,3 +327,330 @@ describe('Auth', () => {
     expect(auth.status()).toBe('unauthenticated');
   });
 });
+
+// Confirmation of the saved identity and what triggers it (FR-011, FR-015, research R-05).
+describe('Auth confirmation', () => {
+  const db = useFakeDb((options) => new SspcDb(options));
+  let connectivity: FakeConnectivity;
+  let http: HttpTestingController;
+  let work: UnsavedWork;
+
+  beforeEach(() => {
+    connectivity = new FakeConnectivity();
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([]),
+        { provide: SSPC_DB, useFactory: db },
+        { provide: Connectivity, useValue: connectivity },
+        { provide: SecureContext, useValue: new FakeSecureContext() },
+      ],
+    });
+    http = TestBed.inject(HttpTestingController);
+    work = TestBed.inject(UnsavedWork);
+  });
+
+  afterEach(() => {
+    // Removes the listeners of this test from the shared window and document.
+    TestBed.resetTestingModule();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    Reflect.deleteProperty(document, 'visibilityState');
+  });
+
+  const settle = async () => {
+    for (let i = 0; i < 20; i += 1) await turn();
+  };
+
+  const fakeTimers = () =>
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+    });
+
+  async function restored(saved: typeof me | null = me): Promise<Auth> {
+    if (saved) await db().meta.put({ key: 'user', value: saved });
+    const auth = TestBed.inject(Auth);
+    await auth.restore();
+    return auth;
+  }
+
+  async function reply(answerWith: Reply): Promise<void> {
+    await turn();
+    const request = http.expectOne(ME);
+    if (answerWith === 'network') {
+      request.error(new ProgressEvent('error'));
+    } else if (answerWith === 'timeout') {
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(request.cancelled).toBe(true);
+    } else {
+      request.flush(answerWith.body ?? null, { status: answerWith.status, statusText: 'x' });
+    }
+    await settle();
+  }
+
+  const toForeground = (state: DocumentVisibilityState = 'visible') => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
+
+  const renamed = { ...me, name: 'Outro nome' };
+
+  it.each([
+    { name: 'given me answers the saved identity, then nothing is written', input: me, writes: 0 },
+    { name: 'given me answers a new name, then the saved copy follows', input: renamed, writes: 1 },
+  ])('$name', async ({ input, writes }) => {
+    // given
+    const auth = await restored();
+    const save = vi.spyOn(TestBed.inject(AuthMeta), 'saveUser');
+    // when
+    void auth.confirm();
+    await reply({ status: 200, body: input });
+    // then
+    expect(save).toHaveBeenCalledTimes(writes);
+    expect((await db().meta.get('user'))?.value).toEqual(input);
+    expect(auth.user()).toEqual(input);
+    expect(auth.confirmed()).toBe(true);
+  });
+
+  it.each([
+    { name: 'given me answers 401, then confirm itself ends nothing', input: { status: 401 } },
+    { name: 'given me answers 500, then nothing changes', input: { status: 500 } },
+    { name: 'given me answers 502, then nothing changes', input: { status: 502 } },
+    { name: 'given me answers 503, then nothing changes', input: { status: 503 } },
+    { name: 'given me cannot be reached, then nothing changes', input: 'network' },
+    { name: 'given me times out after 10 seconds, then nothing changes', input: 'timeout' },
+    { name: 'given me answers an unexpected shape, then nothing changes', input: { status: 200 } },
+  ] as { name: string; input: Reply }[])('$name', async ({ input }) => {
+    // given
+    const auth = await restored();
+    if (input === 'timeout') fakeTimers();
+    // when
+    void auth.confirm();
+    await reply(input);
+    // then
+    expect(auth.status()).toBe('authenticated');
+    expect(auth.user()).toEqual(me);
+    expect(auth.confirmed()).toBe(false);
+    expect((await db().meta.get('user'))?.value).toEqual(me);
+  });
+
+  it('given the device is offline, then confirm sends nothing', async () => {
+    // given
+    const auth = await restored();
+    connectivity.setOnline(false);
+    // when
+    await auth.confirm();
+    // then
+    http.expectNone(ME);
+  });
+
+  it.each([
+    { name: 'given no saved identity', input: undefined },
+    { name: 'given an unreadable saved identity', input: { id: 1 } },
+  ])(
+    '$name, when offline, then the person is signed out and nothing is inferred',
+    async ({ input }) => {
+      // given
+      if (input) await db().meta.put({ key: 'user', value: input });
+      await db().outbox.add({ id: '1', ownerId: me.id });
+      connectivity.setOnline(false);
+      const auth = await restored(null);
+      // when
+      auth.startConfirming();
+      await auth.identityCheck(5_000);
+      // then
+      expect(auth.status()).toBe('unauthenticated');
+      expect(auth.user()).toBeNull();
+      expect(await work.hasUnsynced()).toBe(false);
+      http.expectNone(ME);
+    },
+  );
+
+  it('given no saved identity, when online and me answers 200, then the identity is rebuilt', async () => {
+    // given
+    const auth = await restored(null);
+    await db().outbox.add({ id: '1', ownerId: me.id });
+    // when
+    void auth.confirm();
+    await reply({ status: 200, body: me });
+    // then
+    expect(auth.status()).toBe('authenticated');
+    expect(auth.user()).toEqual(me);
+    expect((await db().meta.get('user'))?.value).toEqual(me);
+    expect(await work.hasUnsynced()).toBe(true);
+    expect(await db().outbox.count()).toBe(1);
+  });
+
+  it('given the account changes while me is in flight, then its answer is discarded', async () => {
+    // given
+    const auth = await restored(null);
+    void auth.confirm();
+    await turn();
+    const stale = http.expectOne(ME);
+    void auth.signIn('nome@example.com', PASSWORD);
+    await turn();
+    http.expectOne(LOGIN).flush(null, { status: 204, statusText: 'x' });
+    await turn();
+    const other = { id: 'u2', name: 'Outra pessoa', email: 'outra@example.com' };
+    http.expectOne(ME).flush(other);
+    await settle();
+    // when
+    stale.flush(me);
+    await settle();
+    // then
+    expect(auth.user()).toEqual(other);
+    expect((await db().meta.get('user'))?.value).toEqual(other);
+  });
+
+  it.each([
+    {
+      name: 'given a signed-in person at start-up, then one check is made',
+      input: me,
+      output: 1,
+    },
+    { name: 'given a signed-out person at start-up, then none is made', input: null, output: 0 },
+  ])('$name', async ({ input, output }) => {
+    // given
+    const auth = await restored(input);
+    // when
+    auth.startConfirming();
+    auth.startConfirming();
+    await turn();
+    // then
+    expect(http.match(ME)).toHaveLength(output);
+  });
+
+  it.each([
+    {
+      name: 'given the app returns to the foreground, then it is confirmed again',
+      input: () => toForeground(),
+      output: 1,
+    },
+    {
+      name: 'given the app is hidden, then nothing is checked',
+      input: () => toForeground('hidden'),
+      output: 0,
+    },
+    {
+      name: 'given connectivity returns, then it is confirmed again',
+      input: () => window.dispatchEvent(new Event('online')),
+      output: 1,
+    },
+    {
+      name: 'given the app returns to the foreground offline, then nothing is checked',
+      input: () => {
+        connectivity.setOnline(false);
+        toForeground();
+      },
+      output: 0,
+    },
+  ])('$name', async ({ input, output }) => {
+    // given
+    fakeTimers();
+    const auth = await restored();
+    auth.startConfirming();
+    await reply({ status: 200, body: me });
+    await vi.advanceTimersByTimeAsync(30_000);
+    // when
+    input();
+    await turn();
+    // then
+    expect(http.match(ME)).toHaveLength(output);
+  });
+
+  it('given triggers within 30 seconds of a start, then one trailing check runs when they are over', async () => {
+    // given
+    fakeTimers();
+    const auth = await restored();
+    auth.startConfirming();
+    await reply({ status: 200, body: me });
+    // when
+    await vi.advanceTimersByTimeAsync(5_000);
+    window.dispatchEvent(new Event('online'));
+    toForeground();
+    await vi.advanceTimersByTimeAsync(24_999);
+    await turn();
+    http.expectNone(ME);
+    await vi.advanceTimersByTimeAsync(1);
+    // then
+    await reply({ status: 200, body: me });
+    await vi.advanceTimersByTimeAsync(120_000);
+    await turn();
+    http.expectNone(ME);
+  });
+
+  it('given a check in flight, when triggered again, then no second request is opened', async () => {
+    // given
+    fakeTimers();
+    const auth = await restored();
+    auth.startConfirming();
+    await turn();
+    // when
+    window.dispatchEvent(new Event('online'));
+    void auth.confirm();
+    await turn();
+    // then
+    expect(http.match(ME)).toHaveLength(1);
+  });
+
+  it('given no trigger, then nothing polls', async () => {
+    // given
+    fakeTimers();
+    const auth = await restored();
+    auth.startConfirming();
+    await reply({ status: 200, body: me });
+    // when
+    await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
+    await turn();
+    // then
+    http.expectNone(ME);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('given the service is destroyed, then the triggers are no longer heard', async () => {
+    // given
+    const auth = await restored();
+    const removeWindow = vi.spyOn(window, 'removeEventListener');
+    const removeDocument = vi.spyOn(document, 'removeEventListener');
+    auth.startConfirming();
+    // when
+    TestBed.resetTestingModule();
+    // then
+    expect(removeWindow.mock.calls.map(([type]) => type)).toContain('online');
+    expect(removeDocument.mock.calls.map(([type]) => type)).toContain('visibilitychange');
+  });
+
+  it.each([
+    { name: 'given me answers 200, then the person is signed in', input: 200, output: true },
+    { name: 'given me answers 401, then the person stays signed out', input: 401, output: false },
+    { name: 'given me answers 500, then the person stays signed out', input: 500, output: false },
+  ])('identityCheck: $name', async ({ input, output }) => {
+    // given
+    const auth = await restored(null);
+    // when
+    const check = auth.identityCheck(5_000);
+    await reply({ status: input, body: me });
+    await check;
+    // then
+    expect(auth.status() === 'authenticated').toBe(output);
+  });
+
+  it('identityCheck: given no answer in 5 seconds, then it gives up, and it asks only once', async () => {
+    // given
+    fakeTimers();
+    const auth = await restored(null);
+    const check = auth.identityCheck(5_000);
+    await turn();
+    const request = http.expectOne(ME);
+    // when
+    await vi.advanceTimersByTimeAsync(5_000);
+    await check;
+    await auth.identityCheck(5_000);
+    // then
+    expect(request.cancelled).toBe(true);
+    expect(auth.status()).toBe('unauthenticated');
+    http.expectNone(ME);
+  });
+});

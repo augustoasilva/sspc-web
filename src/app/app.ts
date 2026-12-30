@@ -1,4 +1,4 @@
-import { Component, computed, inject } from '@angular/core';
+import { Component, Injector, afterNextRender, computed, inject } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRouteSnapshot, NavigationEnd, Router, RouterOutlet } from '@angular/router';
 import { LucideWifi, LucideWifiOff } from '@lucide/angular';
@@ -29,6 +29,7 @@ export class App {
   protected readonly update = inject(AppUpdate);
   protected readonly auth = inject(Auth);
   private readonly router = inject(Router);
+  private readonly injector = inject(Injector);
 
   private readonly url = toSignal(
     this.router.events.pipe(
@@ -62,6 +63,11 @@ export class App {
       node = node.firstChild;
     }
     return found ?? fallback;
+  }
+
+  // The server is asked who is signed in only after a screen has been drawn (FR-009).
+  protected onRouteShown(): void {
+    afterNextRender(() => this.auth.startConfirming(), { injector: this.injector });
   }
 
   protected navigate(id: string): void {

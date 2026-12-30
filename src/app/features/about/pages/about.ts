@@ -1,6 +1,17 @@
 import { Component, inject } from '@angular/core';
-import { LucideBookOpen, LucideMapPin, LucideShield, LucideShieldCheck, LucideSparkles, LucideStar, LucideUtensils } from '@lucide/angular';
+import {
+  LucideBookOpen,
+  LucideMail,
+  LucideMapPin,
+  LucideShield,
+  LucideShieldCheck,
+  LucideSparkles,
+  LucideStar,
+  LucideUser,
+  LucideUtensils,
+} from '@lucide/angular';
 import { AppVersion } from '@sspc/core/app-version';
+import { Auth } from '@sspc/core/auth/auth';
 import { Connectivity } from '@sspc/core/connectivity';
 import { StoragePersistence } from '@sspc/core/storage-persistence';
 import { SspcListRow } from '@sspc/ui/list-row/list-row';
@@ -12,11 +23,13 @@ import { SspcStatusChip } from '@sspc/ui/status-chip/status-chip';
   selector: 'sspc-about-page',
   imports: [
     LucideBookOpen,
+    LucideMail,
     LucideMapPin,
     LucideShield,
     LucideShieldCheck,
     LucideSparkles,
     LucideStar,
+    LucideUser,
     LucideUtensils,
     SspcListRow,
     SspcStatusChip,
@@ -28,4 +41,6 @@ export class AboutPage {
   protected readonly connectivity = inject(Connectivity);
   protected readonly storage = inject(StoragePersistence);
   protected readonly version = inject(AppVersion);
+  // The copy saved on the device, the same online and offline (FR-010, FR-034).
+  protected readonly user = inject(Auth).user;
 }

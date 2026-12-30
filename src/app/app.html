@@ -31,7 +31,7 @@
       }
     </div>
     @if (auth.status() !== 'restoring') {
-      <router-outlet />
+      <router-outlet (activate)="onRouteShown()" />
     }
   </div>
 </main>

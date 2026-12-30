@@ -22,6 +22,18 @@
   </figure>
 
   <ul class="sspc-about__card">
+    @if (user(); as account) {
+      @if (account.name) {
+        <li sspc-list-row label="Conta">
+          <svg lucideUser icon class="sspc-about__row-icon" aria-hidden="true"></svg>
+          <span class="sspc-about__identity">{{ account.name }}</span>
+        </li>
+      }
+      <li sspc-list-row label="E-mail">
+        <svg lucideMail icon class="sspc-about__row-icon" aria-hidden="true"></svg>
+        <span class="sspc-about__identity">{{ account.email }}</span>
+      </li>
+    }
     <li sspc-list-row label="Versão">
       <span class="sspc-about__pill type-label-md">{{ version.display }}</span>
     </li>

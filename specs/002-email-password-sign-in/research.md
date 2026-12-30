@@ -185,6 +185,14 @@ Rejected: awaiting `/me` before the first route (a stopped server would delay op
 
 To verify on the iPhone: that the first IndexedDB open after a cold launch stays inside the one-second budget (a known iOS cold-start slowness); quickstart section 4 records the measured launch time.
 
+### Implementation notes (tasks Phase 4, 2026-12-30)
+
+- The owner reviewed the G-1b screens and approved the "Conta" and "E-mail" rows (T037). Both carry the icons of the design; the rows of feature 001 below them have none, and are unchanged. "Sair da conta" is T051.
+- The first confirmation starts after the first routed screen is drawn (`RouterOutlet` `activate`, then `afterNextRender`), and only for a restored identity. The listeners for foreground and `online` are attached at the same moment, whoever is signed in.
+- With nothing saved, `authGuard` asks `GET /me` at most once per run. An identity rebuilt by a later trigger while the sign-in screen is open does not navigate anywhere; the next navigation goes to "Início".
+- Cold launch, desktop production build in headless Chromium 390×844 with the service worker active and the identity in IndexedDB, navigation start to "Início" in the DOM, 5 launches each: API stopped 72 to 112 ms, device offline 72 to 77 ms. All are far inside the 1-second budget, so no breach to note. This says nothing about the first IndexedDB open on iOS, which is still to be timed on the iPhone.
+- Quickstart 4.1 to 4.3 passed there: no sign-in screen or error page, the saved name and email on About, no `/api/` entry in Cache Storage, no request while idle, one `GET /me` on return to the foreground.
+
 ## R-06 Typing pause and flush (Decision)
 
 FR-016a defines a pause as the first of: three seconds with no keystroke in the field, the field losing focus, or the app going to the background; with nothing being typed, act at once. `TypingPause` (core) listens on the document for `input`, `focusin`, `focusout` and `visibilitychange` (capture phase, passive) and exposes `idle(): Promise<void>`. `UnsavedWork` gains an optional flush callback per registered source (`track(dirty, flush?)`) and `flushAll()`, so that a field that keeps drafts can persist them before the app navigates or reloads. Continuous typing can defer the pause indefinitely. A dirty-only or failing source blocks the transition even after blur. The test asserts the exact text remains and the transition resumes only after durable save succeeds. This applies to sign-out as well. The optional update of feature 001 runs `flushAll()` before reloading and stops only for a failed save routine; a dirty source with no routine keeps the 001 warning. The wording of that dialog ("o texto que você ainda não salvou será perdido") is accepted as it is: for text with a working save routine it errs on the side of caution, and changing it would need a Stitch change.

@@ -106,6 +106,18 @@
   background: var(--sspc-color-surface-container-low);
 }
 
+.sspc-about__row-icon {
+  flex: none;
+  width: calc(var(--sspc-spacing-base) * 5);
+  height: calc(var(--sspc-spacing-base) * 5);
+  color: var(--sspc-color-on-surface-variant);
+}
+
+// A long name or address wraps inside the card.
+.sspc-about__identity {
+  overflow-wrap: anywhere;
+}
+
 .sspc-about__pill {
   display: inline-flex;
   align-items: center;

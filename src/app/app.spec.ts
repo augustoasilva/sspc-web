@@ -1,11 +1,17 @@
 // Table-driven shell spec (T047): connection chip, title and back control per route,
 // and tab navigation through the router.
 import { signal } from '@angular/core';
+import { HttpInterceptorFn, provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { SwUpdate } from '@angular/service-worker';
 import { RELOAD_PAGE } from './core/app-update';
 import { UnsavedWork } from './core/unsaved-work';
-import { FakeAuth, FakeSwUpdate } from '@sspc/testing/fakes';
+import { useFakeDb } from '@sspc/testing/fake-db';
+import { FakeAuth, FakeConnectivity, FakeSecureContext, FakeSwUpdate } from '@sspc/testing/fakes';
+import { Connectivity } from './core/connectivity';
+import { SSPC_DB, SspcDb } from './core/db/sspc-db';
+import { SecureContext } from './core/secure-context';
 import { Auth, AuthStatus } from './core/auth/auth';
 import { provideLocationMocks } from '@angular/common/testing';
 import { Router, provideRouter } from '@angular/router';
@@ -354,5 +360,78 @@ describe('App bare shell', () => {
     const { has } = await render('/entrar', 'unauthenticated', false);
     // then
     expect(has('[data-slot="banner"] sspc-banner')).toBe(false);
+  });
+});
+
+// Offline start with the real Auth (US2, FR-009, FR-013): the saved identity opens "Início"
+// before the server is asked anything, whatever the server then does.
+describe('App offline start', () => {
+  const db = useFakeDb((options) => new SspcDb(options));
+  const me = { id: 'u1', name: 'Nome da pessoa', email: 'nome@example.com' };
+
+  afterEach(() => {
+    TestBed.resetTestingModule();
+    vi.useRealTimers();
+  });
+
+  it.each([
+    { name: 'given the server answers', input: { online: true, server: 200 } },
+    { name: 'given the server fails', input: { online: true, server: 500 } },
+    { name: 'given the server times out', input: { online: true, server: 'timeout' } },
+    { name: 'given the device is offline', input: { online: false, server: null } },
+  ])('$name, then "Início" is shown before any request', async ({ input }) => {
+    // given
+    await db().meta.put({ key: 'user', value: me });
+    const connectivity = new FakeConnectivity(input.online);
+    const shownAtRequest: boolean[] = [];
+    const rendered: { root?: HTMLElement } = {};
+    const home = () => rendered.root?.querySelector('sspc-home-page') != null;
+    const watch: HttpInterceptorFn = (request, next) => {
+      shownAtRequest.push(home());
+      return next(request);
+    };
+    TestBed.configureTestingModule({
+      imports: [App],
+      providers: [
+        provideRouter(routes),
+        provideLocationMocks(),
+        provideHttpClient(withInterceptors([watch])),
+        provideHttpClientTesting(),
+        { provide: SwUpdate, useValue: new FakeSwUpdate() },
+        { provide: RELOAD_PAGE, useValue: vi.fn() },
+        { provide: SSPC_DB, useFactory: db },
+        { provide: Connectivity, useValue: connectivity },
+        { provide: SecureContext, useValue: new FakeSecureContext() },
+      ],
+    });
+    const fixture = TestBed.createComponent(App);
+    const root = fixture.nativeElement as HTMLElement;
+    rendered.root = root;
+    const router = TestBed.inject(Router);
+    const http = TestBed.inject(HttpTestingController);
+    // when
+    await router.navigateByUrl('/');
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(home()).toBe(true);
+      expect(shownAtRequest.length).toBe(input.online ? 1 : 0);
+    });
+    if (input.server === 200) http.expectOne('/api/v1/me').flush(me);
+    if (input.server === 500) {
+      http.expectOne('/api/v1/me').flush(null, { status: 500, statusText: 'x' });
+    }
+    if (!input.online) {
+      connectivity.setOnline(true);
+      window.dispatchEvent(new Event('online'));
+      await vi.waitFor(() => http.expectOne('/api/v1/me').flush(me));
+    }
+    await fixture.whenStable();
+    fixture.detectChanges();
+    // then
+    expect(shownAtRequest).not.toContain(false);
+    expect(router.url).toBe('/');
+    expect(home()).toBe(true);
+    expect(root.querySelector('[data-slot="banner"] sspc-banner')).toBeNull();
+    expect(root.querySelector('sspc-login-page')).toBeNull();
   });
 });

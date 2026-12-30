@@ -164,6 +164,9 @@ export class FakeAuth {
   // The login request settles when the test calls this, as Auth does before asking for /me.
   settle: () => void = () => undefined;
   answer: (result: SignInResult) => void = () => undefined;
+  readonly identityChecks: number[] = [];
+  identityConfirms = false;
+  confirmStarts = 0;
 
   constructor(status: AuthStatus = 'authenticated') {
     this.status = signal(status);
@@ -171,6 +174,16 @@ export class FakeAuth {
 
   restore(): Promise<void> {
     return this.restored;
+  }
+
+  identityCheck(timeoutMs: number): Promise<void> {
+    this.identityChecks.push(timeoutMs);
+    if (this.identityConfirms) this.status.set('authenticated');
+    return Promise.resolve();
+  }
+
+  startConfirming(): void {
+    this.confirmStarts += 1;
   }
 
   signIn(email: string, password: string, onLoginSettled?: () => void): Promise<SignInResult> {
