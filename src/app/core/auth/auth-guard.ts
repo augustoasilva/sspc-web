@@ -1,0 +1,27 @@
+// Route guards (contracts/auth-client.md §Functional guards). They read signals and the local
+// copy only.
+import { inject } from '@angular/core';
+import { CanActivateFn, Router } from '@angular/router';
+import { Auth } from './auth';
+import { AuthMeta } from './auth-meta';
+import { isRouteIn, validateReturnPath } from './return-path';
+
+export const authGuard: CanActivateFn = async (_route, state) => {
+  const auth = inject(Auth);
+  const meta = inject(AuthMeta);
+  const router = inject(Router);
+  await auth.restore();
+  if (auth.status() === 'authenticated') return true;
+  const path = validateReturnPath(state.url, (pathname) => isRouteIn(router.config, pathname));
+  // The start page is the fallback anyway, and saving it would overwrite the path kept for the
+  // owner of a session that ended, when the app is opened again.
+  if (path && path !== '/') await meta.saveReturnTo(path).catch(() => undefined);
+  return router.createUrlTree(['/entrar']);
+};
+
+export const guestGuard: CanActivateFn = async () => {
+  const auth = inject(Auth);
+  const router = inject(Router);
+  await auth.restore();
+  return auth.status() === 'authenticated' ? router.createUrlTree(['/']) : true;
+};

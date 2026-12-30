@@ -5,6 +5,8 @@ import { Subject } from 'rxjs';
 import { SwUpdate, UnrecoverableStateEvent, VersionEvent } from '@angular/service-worker';
 import { provideRouter } from '@angular/router';
 import { Connectivity } from '@sspc/core/connectivity';
+import type { AuthStatus, SignInResult } from '@sspc/core/auth/auth';
+import type { SavedUser } from '@sspc/core/auth/auth-meta';
 
 // Controllable stand-in for Angular's SwUpdate.
 export class FakeSwUpdate {
@@ -25,15 +27,24 @@ export class FakeSwUpdate {
 
   activateUpdate(): Promise<boolean> {
     this.activateCount += 1;
-    return this.activateResult === 'resolve' ? Promise.resolve(true) : Promise.reject(new Error('activate failed'));
+    return this.activateResult === 'resolve'
+      ? Promise.resolve(true)
+      : Promise.reject(new Error('activate failed'));
   }
 
   emitVersionReady(): void {
-    this.versionUpdates.next({ type: 'VERSION_READY', currentVersion: { hash: 'a' }, latestVersion: { hash: 'b' } } as VersionEvent);
+    this.versionUpdates.next({
+      type: 'VERSION_READY',
+      currentVersion: { hash: 'a' },
+      latestVersion: { hash: 'b' },
+    } as VersionEvent);
   }
 
   emitUnrecoverable(): void {
-    this.unrecoverable.next({ type: 'UNRECOVERABLE_STATE', reason: 'test' } as UnrecoverableStateEvent);
+    this.unrecoverable.next({
+      type: 'UNRECOVERABLE_STATE',
+      reason: 'test',
+    } as UnrecoverableStateEvent);
   }
 }
 
@@ -57,7 +68,8 @@ export class FakeConnectivity {
 // Fake secure context: secure by default; set `secure = false` to test the notice.
 export class FakeSecureContext {
   secure = true;
-  readonly message = 'Conexão insegura. Abra o endereço HTTPS confiável para instalar e usar offline.';
+  readonly message =
+    'Conexão insegura. Abra o endereço HTTPS confiável para instalar e usar offline.';
 }
 
 export class FakeUnsavedSource {
@@ -133,10 +145,37 @@ export function installFakeStorage(): FakeStorage {
 }
 
 // Providers for a shell test. Pass overrides to change the defaults.
-export function provideShellFakes(overrides: { swUpdate?: FakeSwUpdate; connectivity?: FakeConnectivity } = {}) {
+export function provideShellFakes(
+  overrides: { swUpdate?: FakeSwUpdate; connectivity?: FakeConnectivity } = {},
+) {
   return [
     provideRouter([]),
     { provide: SwUpdate, useValue: overrides.swUpdate ?? new FakeSwUpdate() },
     { provide: Connectivity, useValue: overrides.connectivity ?? new FakeConnectivity() },
   ];
+}
+
+// Stand-in for Auth: the test sets the status and the answer of the next sign-in.
+export class FakeAuth {
+  readonly status: WritableSignal<AuthStatus>;
+  readonly user = signal<SavedUser | null>(null);
+  restored: Promise<void> = Promise.resolve();
+  readonly signInCalls: { email: string; password: string }[] = [];
+  // The login request settles when the test calls this, as Auth does before asking for /me.
+  settle: () => void = () => undefined;
+  answer: (result: SignInResult) => void = () => undefined;
+
+  constructor(status: AuthStatus = 'authenticated') {
+    this.status = signal(status);
+  }
+
+  restore(): Promise<void> {
+    return this.restored;
+  }
+
+  signIn(email: string, password: string, onLoginSettled?: () => void): Promise<SignInResult> {
+    this.signInCalls.push({ email, password });
+    this.settle = () => onLoginSettled?.();
+    return new Promise<SignInResult>((resolve) => (this.answer = resolve));
+  }
 }

@@ -7,9 +7,11 @@ import { AppBarSection } from './sections/app-bar-section';
 import { BannerSection } from './sections/banner-section';
 import { ButtonSection } from './sections/button-section';
 import { DialogSection } from './sections/dialog-section';
+import { FormErrorSection } from './sections/form-error-section';
 import { ListRowSection } from './sections/list-row-section';
 import { StatusChipSection } from './sections/status-chip-section';
 import { TabBarSection } from './sections/tab-bar-section';
+import { TextFieldSection } from './sections/text-field-section';
 
 // The development catalogue (FR-024, Principle V): every shared component with its variants
 // and states, each section shown in light and in dark. A text field with a typed reactive
@@ -22,9 +24,11 @@ import { TabBarSection } from './sections/tab-bar-section';
     BannerSection,
     ButtonSection,
     DialogSection,
+    FormErrorSection,
     ListRowSection,
     StatusChipSection,
     TabBarSection,
+    TextFieldSection,
   ],
   templateUrl: './catalog.html',
   styleUrl: './catalog.scss',

@@ -1,6 +1,8 @@
 // Where the app may send a person after sign-in (FR-017, research R-11): only a recognised
 // internal route. The answer is the canonical pathname, without query or fragment, or null.
 
+import type { Routes } from '@angular/router';
+
 // Stands for the app's own origin; any path that resolves elsewhere is refused.
 const CANONICAL_ORIGIN = 'https://app.invalid';
 
@@ -23,4 +25,15 @@ export function validateReturnPath(
   const pathname = url.pathname.replace(/(?<=.)\/$/, '');
   if (RESERVED.test(pathname) || !isKnownRoute(pathname)) return null;
   return pathname;
+}
+
+// Whether the route table has a page at this path: no redirect, no wildcard.
+export function isRouteIn(routes: Routes, pathname: string): boolean {
+  return routes.some(
+    (route) =>
+      route.path !== undefined &&
+      route.path !== '**' &&
+      route.redirectTo === undefined &&
+      `/${route.path}` === pathname,
+  );
 }

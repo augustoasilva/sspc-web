@@ -5,7 +5,8 @@ import { TestBed } from '@angular/core/testing';
 import { SwUpdate } from '@angular/service-worker';
 import { RELOAD_PAGE } from './core/app-update';
 import { UnsavedWork } from './core/unsaved-work';
-import { FakeSwUpdate } from '@sspc/testing/fakes';
+import { FakeAuth, FakeSwUpdate } from '@sspc/testing/fakes';
+import { Auth, AuthStatus } from './core/auth/auth';
 import { provideLocationMocks } from '@angular/common/testing';
 import { Router, provideRouter } from '@angular/router';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
@@ -34,6 +35,7 @@ async function setup(url: string, online: boolean, secure = true) {
       provideLocationMocks(),
       { provide: SwUpdate, useValue: new FakeSwUpdate() },
       { provide: RELOAD_PAGE, useValue: vi.fn() },
+      { provide: Auth, useValue: new FakeAuth() },
     ],
   });
   const router = TestBed.inject(Router);
@@ -164,6 +166,7 @@ async function setupUpdate(options: { unsaved?: boolean } = {}) {
       provideLocationMocks(),
       { provide: SwUpdate, useValue: swUpdate },
       { provide: RELOAD_PAGE, useValue: reload },
+      { provide: Auth, useValue: new FakeAuth() },
     ],
   });
   TestBed.runInInjectionContext(() => TestBed.inject(UnsavedWork).track(dirty));
@@ -275,3 +278,81 @@ describe('App update flow', () => {
   });
 });
 
+
+describe('App bare shell', () => {
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, 'onLine');
+    Reflect.deleteProperty(globalThis, 'isSecureContext');
+  });
+
+  async function render(url: string, status: AuthStatus, secure = true) {
+    setOnLine(true);
+    setIsSecureContext(secure);
+    const swUpdate = new FakeSwUpdate();
+    TestBed.configureTestingModule({
+      imports: [App],
+      providers: [
+        provideRouter([
+          { path: '', children: [] },
+          { path: 'entrar', children: [], data: { title: 'Entrar', bare: true } },
+        ]),
+        provideLocationMocks(),
+        { provide: SwUpdate, useValue: swUpdate },
+        { provide: RELOAD_PAGE, useValue: vi.fn() },
+        { provide: Auth, useValue: new FakeAuth(status) },
+      ],
+    });
+    await TestBed.inject(Router).navigateByUrl(url);
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const root = fixture.nativeElement as HTMLElement;
+    const has = (selector: string) => root.querySelector(selector) !== null;
+    return { fixture, swUpdate, has };
+  }
+
+  it.each([
+    {
+      name: 'given the bare sign-in route, then no app bar, tab bar or chip is rendered',
+      input: { url: '/entrar', status: 'unauthenticated' as AuthStatus },
+      output: { chrome: false, outlet: true },
+    },
+    {
+      name: 'given the local read is pending, then the shell is neutral',
+      input: { url: '/', status: 'restoring' as AuthStatus },
+      output: { chrome: false, outlet: false },
+    },
+    {
+      name: 'given a private route, then the bars and chip are rendered',
+      input: { url: '/', status: 'authenticated' as AuthStatus },
+      output: { chrome: true, outlet: true },
+    },
+  ])('$name', async ({ input, output }) => {
+    // given / when
+    const { has } = await render(input.url, input.status);
+    // then
+    for (const selector of ['sspc-app-bar', 'sspc-tab-bar', 'sspc-status-chip']) {
+      expect(has(selector)).toBe(output.chrome);
+    }
+    expect(has('router-outlet')).toBe(output.outlet);
+    expect(has('[data-slot="banner"]')).toBe(true);
+  });
+
+  it('given the bare route, when a new version is ready, then its banner still shows', async () => {
+    // given
+    const { fixture, swUpdate, has } = await render('/entrar', 'unauthenticated');
+    // when
+    swUpdate.emitVersionReady();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    // then
+    expect(has('[data-slot="banner"] sspc-banner')).toBe(true);
+  });
+
+  it('given an insecure origin on the sign-in route, then the page owns the only notice', async () => {
+    // given / when
+    const { has } = await render('/entrar', 'unauthenticated', false);
+    // then
+    expect(has('[data-slot="banner"] sspc-banner')).toBe(false);
+  });
+});

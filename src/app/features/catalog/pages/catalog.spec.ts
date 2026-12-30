@@ -6,7 +6,17 @@ import { TestBed } from '@angular/core/testing';
 import { UnsavedWork } from '@sspc/core/unsaved-work';
 import { CatalogPage } from './catalog';
 
-const SECTIONS = ['button', 'banner', 'dialog', 'status-chip', 'list-row', 'app-bar', 'tab-bar'];
+const SECTIONS = [
+  'button',
+  'banner',
+  'dialog',
+  'status-chip',
+  'list-row',
+  'app-bar',
+  'tab-bar',
+  'form-error',
+  'text-field',
+];
 
 function render() {
   TestBed.configureTestingModule({ imports: [CatalogPage] });
@@ -42,7 +52,7 @@ describe('CatalogPage', () => {
     const { page, root } = render();
     // then
     expect(page.field).toBeInstanceOf(FormControl);
-    expect(root.querySelectorAll('input[type="text"]').length).toBe(1);
+    expect(root.querySelectorAll('.sspc-catalog__field input').length).toBe(1);
   });
 
   it('given the catalogue, then a scoped wrapper shows the opposite theme with its own color-scheme', () => {
@@ -64,5 +74,18 @@ describe('CatalogPage', () => {
     page.field.setValue(typed);
     // then
     expect(TestBed.inject(UnsavedWork).hasUnsaved()).toBe(unsaved);
+  });
+
+  it.each([
+    { name: 'form error', section: 'form-error', selector: 'sspc-form-error', count: 4 },
+    { name: 'text field', section: 'text-field', selector: 'sspc-text-field', count: 12 },
+  ])('given the $name section, then every state shows in both themes', ({ section, selector, count }) => {
+    // given / when
+    const { root } = render();
+    // then
+    const shown = root.querySelectorAll(`[data-section="${section}"] ${selector}`);
+    expect(shown.length).toBe(count);
+    const ids = Array.from(root.querySelectorAll('[id]'), (element) => element.id);
+    expect(new Set(ids).size).toBe(ids.length);
   });
 });

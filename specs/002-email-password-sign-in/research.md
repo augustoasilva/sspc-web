@@ -129,6 +129,16 @@ Use `nome@example.com`, generic restricted-access copy, and local fonts, icons a
 
 Card radius (Stitch 12 light, 28 dark → 28 both); tap target of the reveal button (Stitch 32 px circle → 48 px target with the 20 px glyph); the "Chave ativa" hint and the status strip are decorative or mock behaviour and are not built; the light card's backdrop blur is not built (no blur token). To be noted for correction in Stitch when the owner next edits these screens.
 
+### Implementation notes (tasks Phase 3, 2026-12-30)
+
+- The owner approved the G-1a screens before T030 was built.
+- Generic restricted-access copy (FR-040): "Acesso restrito." replaces the line that named the account holders.
+- On an insecure origin the sign-in page shows its own notice from the start and the shell hides its notice there, so the screen carries one banner.
+- The invalid email field keeps the error icon of the component contract; the G-1a screen draws none.
+- `authGuard` does not save `/` as `returnTo`: it is the fallback anyway, and saving it at a relaunch would overwrite the path kept after a server-ended session.
+- The development catalogue `/_ds` is a private route like the others, so it needs a signed-in person.
+- Quickstart §2.1 to §2.4 passed on 2026-12-30 in headless Chromium (390 × 844, light and dark) against the API built from `../sspc-api`, in a disposable Compose project with its own database volume and a synthetic account, removed afterwards. Not checked there: the iPhone keyboard, password-manager filling and screen-reader announcements.
+
 ## R-02 New dependencies (Decision)
 
 | Package | Kind | Why | Alternatives rejected |
@@ -140,6 +150,8 @@ Card radius (Stitch 12 light, 28 dark → 28 both); tap target of the reveal but
 No form, state-management, HTTP or utility library is added. The generator declares a TypeScript 5 peer range. A package-scoped npm override uses the project’s TypeScript 6 version, verified by generating the declaration and checking it for drift.
 
 **Bundle cost (measured 2026-12-30, end of tasks Phase 2)**: the initial bundle went from 332.95 kB to 455.87 kB raw (estimated transfer 77.80 kB to 112.77 kB) with Dexie and the HTTP client loaded by the shell. This is over the 400 kB warning budget and under the 600 kB error budget; task T070 decides whether Dexie moves behind a lazy boundary.
+
+**Bundle cost (measured 2026-12-30, end of tasks Phase 3)**: 497.51 kB raw (117.63 kB estimated transfer). Most of the 42 kB growth is Lucide (+33 kB): it is one module, so icons used only by the lazy sign-in page still land in the initial chunk. T070 should weigh this along with Dexie.
 
 ## R-03 API types and the `Error` enum mismatch (Verified, cross-repository)
 

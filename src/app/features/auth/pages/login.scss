@@ -1,0 +1,206 @@
+// Sign-in page: tokens only. The on-screen keyboard's height is added below the content.
+:host {
+  position: relative;
+  display: block;
+  flex: 1 0 auto;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+// The two background shapes.
+:host::before,
+:host::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  width: calc(var(--sspc-spacing-base) * 60);
+  height: calc(var(--sspc-spacing-base) * 60);
+}
+
+:host::before {
+  top: calc(var(--sspc-spacing-base) * -18);
+  right: calc(var(--sspc-spacing-base) * -18);
+  border-radius: 43% 57% 45% 55%;
+  background: var(--sspc-color-primary);
+  opacity: 0.9;
+}
+
+:host::after {
+  bottom: calc(var(--sspc-spacing-base) * -20);
+  left: calc(var(--sspc-spacing-base) * -20);
+  border-radius: 55% 45% 57% 43%;
+  background: var(--sspc-color-secondary);
+  opacity: 0.4;
+}
+
+.sspc-login__ornament {
+  position: absolute;
+  width: calc(var(--sspc-spacing-base) * 6);
+  height: calc(var(--sspc-spacing-base) * 6);
+  fill: var(--sspc-color-tertiary);
+  pointer-events: none;
+}
+
+.sspc-login__ornament--star {
+  top: 8%;
+  left: 7%;
+}
+
+.sspc-login__ornament--plus {
+  top: 13%;
+  right: 8%;
+}
+
+.sspc-login__ornament--ring {
+  right: 5%;
+  bottom: 24%;
+  fill: none;
+  stroke: var(--sspc-color-tertiary);
+  stroke-dasharray: 3;
+}
+
+.sspc-login__ornament--spark {
+  bottom: 3%;
+  left: 32%;
+}
+
+.sspc-login__content {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--sspc-spacing-6);
+  max-width: calc(var(--sspc-spacing-base) * 96);
+  min-height: 100%;
+  margin: 0 auto;
+  padding: max(var(--sspc-safe-top), var(--sspc-spacing-6))
+    max(var(--sspc-safe-right), var(--sspc-spacing-6))
+    calc(max(var(--sspc-safe-bottom), var(--sspc-spacing-8)) + var(--sspc-keyboard-inset))
+    max(var(--sspc-safe-left), var(--sspc-spacing-6));
+}
+
+.sspc-login__brand,
+.sspc-login__notice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sspc-spacing-2);
+  text-align: center;
+  color: var(--sspc-color-earth);
+}
+
+.sspc-login__origin,
+.sspc-login__pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sspc-spacing-2);
+  padding: var(--sspc-spacing-2) var(--sspc-spacing-3);
+  border-radius: var(--sspc-rounded-full);
+  background: var(--sspc-color-surface-container);
+}
+
+.sspc-login__origin {
+  text-transform: uppercase;
+}
+
+.sspc-login__origin::before {
+  content: '';
+  width: calc(var(--sspc-spacing-base) * 1.5);
+  height: calc(var(--sspc-spacing-base) * 1.5);
+  border-radius: var(--sspc-rounded-full);
+  background: var(--sspc-color-success);
+}
+
+.sspc-login__medallion {
+  display: grid;
+  place-items: center;
+  width: calc(var(--sspc-spacing-base) * 20);
+  height: calc(var(--sspc-spacing-base) * 20);
+  margin-top: var(--sspc-spacing-4);
+  border: var(--sspc-stroke-hairline) dashed var(--sspc-color-tertiary);
+  border-radius: var(--sspc-rounded-full);
+  background: var(--sspc-color-surface-container-low);
+
+  span {
+    display: grid;
+    place-items: center;
+    width: var(--sspc-spacing-16);
+    height: var(--sspc-spacing-16);
+    border-radius: var(--sspc-rounded-full);
+    background: var(--sspc-color-surface-container);
+    color: var(--sspc-color-primary);
+  }
+}
+
+.sspc-login__wordmark {
+  max-width: calc(var(--sspc-spacing-base) * 70);
+  color: var(--sspc-color-primary);
+  text-transform: uppercase;
+}
+
+.sspc-login__studio {
+  display: flex;
+  align-items: center;
+  gap: var(--sspc-spacing-3);
+  width: 100%;
+  max-width: calc(var(--sspc-spacing-base) * 55);
+
+  &::before,
+  &::after {
+    content: '';
+    flex: 1;
+    border-top: var(--sspc-stroke-hairline) solid var(--sspc-color-outline-variant);
+  }
+}
+
+.sspc-login__banner:empty {
+  display: none;
+}
+
+.sspc-login__banner svg {
+  flex: none;
+}
+
+.sspc-login__card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sspc-spacing-4);
+  padding: var(--sspc-spacing-6);
+  border: var(--sspc-stroke-hairline) solid transparent;
+  border-radius: var(--sspc-rounded-xl);
+  background: var(--sspc-color-surface-container-low);
+}
+
+@media (prefers-color-scheme: dark) {
+  .sspc-login__card {
+    border-color: var(--sspc-color-outline-variant);
+  }
+}
+
+.sspc-login__submit {
+  width: 100%;
+  margin-top: var(--sspc-spacing-2);
+}
+
+.sspc-login__submit[aria-busy='true'] {
+  opacity: 0.8;
+}
+
+.sspc-login__arrow {
+  width: var(--sspc-spacing-5);
+  height: var(--sspc-spacing-5);
+  margin-left: var(--sspc-spacing-2);
+  vertical-align: middle;
+}
+
+.sspc-login__pill svg {
+  width: var(--sspc-spacing-4);
+  height: var(--sspc-spacing-4);
+}
+
+.sspc-login__marks {
+  width: var(--sspc-spacing-10);
+  height: var(--sspc-spacing-1);
+  border-radius: var(--sspc-rounded-full);
+  background: var(--sspc-color-tertiary);
+}

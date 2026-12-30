@@ -8,7 +8,7 @@
     "tokens:check": "npm run tokens:build && git diff --exit-code -- src/app/ui/tokens site/assets/css/tokens.css",
     "prebuild": "npm run design:lint && npm run tokens:build",
     "pretest": "npm run design:lint && npm run tokens:build",
-    "lint": "eslint . && stylelint \"src/app/ui/**/*.scss\" --allow-empty-input",
+    "lint": "eslint . && stylelint \"src/app/ui/**/*.scss\" \"src/app/features/auth/**/*.scss\" --allow-empty-input",
     "build": "ng build",
     "test": "ng test",
     "test:tools": "vitest run --config vitest.tools.config.ts",

@@ -1,0 +1,98 @@
+// SspcTextField: tokens only. Field 52 px, radius 14, padding 16 (48 right with a control).
+:host {
+  display: block;
+}
+
+:host(.sspc-text-field--disabled) {
+  opacity: 0.4;
+}
+
+.sspc-text-field__head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--sspc-spacing-2);
+  margin-bottom: var(--sspc-spacing-2);
+}
+
+.sspc-text-field__label {
+  color: var(--sspc-color-primary);
+}
+
+.sspc-text-field__tag {
+  color: var(--sspc-color-earth);
+}
+
+.sspc-text-field__control {
+  position: relative;
+}
+
+.sspc-text-field__input {
+  width: 100%;
+  min-height: var(--sspc-component-text-field-height);
+  padding: 0 var(--sspc-spacing-4);
+  border: var(--sspc-stroke-hairline) solid var(--sspc-color-outline);
+  border-radius: var(--sspc-rounded-md);
+  background: var(--sspc-color-surface-container-lowest);
+  color: var(--sspc-color-on-surface);
+}
+
+.sspc-text-field__input--trailing {
+  padding-right: var(--sspc-spacing-12);
+}
+
+.sspc-text-field__input::placeholder {
+  color: var(--sspc-color-outline);
+}
+
+.sspc-text-field__input:focus-visible {
+  outline: var(--sspc-stroke-focus) solid var(--sspc-color-tertiary);
+  outline-offset: 0;
+}
+
+:host(.sspc-text-field--invalid) .sspc-text-field__label {
+  color: var(--sspc-color-error);
+}
+
+:host(.sspc-text-field--invalid) .sspc-text-field__input {
+  border-color: var(--sspc-color-error);
+  box-shadow: 0 0 0 calc(var(--sspc-stroke-hairline) * 0.5) var(--sspc-color-error);
+}
+
+.sspc-text-field__reveal {
+  position: absolute;
+  top: 50%;
+  right: var(--sspc-spacing-1);
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--sspc-spacing-tap-target);
+  height: var(--sspc-spacing-tap-target);
+  padding: 0;
+  border: 0;
+  border-radius: var(--sspc-rounded-full);
+  background: transparent;
+  color: var(--sspc-color-earth);
+  cursor: pointer;
+}
+
+.sspc-text-field__reveal:focus-visible {
+  outline: var(--sspc-stroke-focus) solid var(--sspc-color-tertiary);
+}
+
+.sspc-text-field__reveal svg,
+.sspc-text-field__error-icon {
+  width: var(--sspc-spacing-5);
+  height: var(--sspc-spacing-5);
+}
+
+.sspc-text-field__error-icon {
+  position: absolute;
+  top: 50%;
+  right: var(--sspc-spacing-4);
+  transform: translateY(-50%);
+  color: var(--sspc-color-error);
+  pointer-events: none;
+}

@@ -1,0 +1,30 @@
+<div class="sspc-catalog__row">
+  <sspc-text-field
+    label="Vazio"
+    tag="Privado"
+    placeholder="nome@example.com"
+    [formControl]="empty"
+  />
+</div>
+
+<div class="sspc-catalog__row">
+  <sspc-text-field label="Preenchido" type="email" [formControl]="filled" />
+</div>
+
+<div class="sspc-catalog__row">
+  <sspc-text-field label="Com erro" type="email" [formControl]="invalid" invalid>
+    <sspc-form-error error [id]="errorId">Digite um e-mail válido.</sspc-form-error>
+  </sspc-text-field>
+</div>
+
+<div class="sspc-catalog__row">
+  <sspc-text-field label="Desativado" [formControl]="disabled" />
+</div>
+
+<div class="sspc-catalog__row">
+  <sspc-text-field label="Senha preenchida" type="password" revealable [formControl]="secret" />
+</div>
+
+<div class="sspc-catalog__row">
+  <sspc-text-field label="Senha vazia" type="password" revealable [formControl]="secretEmpty" />
+</div>

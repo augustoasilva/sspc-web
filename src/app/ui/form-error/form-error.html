@@ -1,0 +1,6 @@
+@if (hasMessage()) {
+  <svg lucideCircleAlert class="sspc-form-error__icon" aria-hidden="true"></svg>
+}
+<span #message class="sspc-form-error__message type-label-sm" (cdkObserveContent)="read()"
+  ><ng-content
+/></span>

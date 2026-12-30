@@ -1,6 +1,6 @@
 /** @type {import('stylelint').Config} */
 export default {
-  files: ['src/app/ui/**/*.scss'],
+  files: ['src/app/ui/**/*.scss', 'src/app/features/auth/**/*.scss'],
   customSyntax: 'postcss-scss',
   rules: {
     'color-no-hex': true,

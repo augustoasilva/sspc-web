@@ -1,18 +1,21 @@
-<sspc-app-bar [heading]="title()" [showBack]="showBack()" backLabel="Voltar" (back)="goBack()">
-  <sspc-status-chip end [tone]="connectivity.online() ? 'positive' : 'neutral'" [dot]="connectivity.online()">
-    @if (connectivity.online()) {
-      <svg lucideWifi icon aria-hidden="true"></svg>
-    } @else {
-      <svg lucideWifiOff icon aria-hidden="true"></svg>
-    }
-    {{ connectivity.label() }}
-  </sspc-status-chip>
-</sspc-app-bar>
+@if (chrome()) {
+  <sspc-app-bar [heading]="title()" [showBack]="showBack()" backLabel="Voltar" (back)="goBack()">
+    <sspc-status-chip end [tone]="connectivity.online() ? 'positive' : 'neutral'" [dot]="connectivity.online()">
+      @if (connectivity.online()) {
+        <svg lucideWifi icon aria-hidden="true"></svg>
+      } @else {
+        <svg lucideWifiOff icon aria-hidden="true"></svg>
+      }
+      {{ connectivity.label() }}
+    </sspc-status-chip>
+  </sspc-app-bar>
+}
 
 <main class="sspc-shell__main">
-  <div class="sspc-shell__content">
+  <div class="sspc-shell__content" [class.sspc-shell__content--bare]="bare()">
     <div class="sspc-shell__banner" data-slot="banner">
-      @if (!secureContext.secure) {
+      <!-- A bare page (sign-in) gives its own notice, so that it shows one banner. -->
+      @if (!secureContext.secure && !bare()) {
         <sspc-banner tone="error">{{ secureContext.message }}</sspc-banner>
       }
       @if (updateBannerShown()) {
@@ -27,7 +30,9 @@
         <sspc-banner tone="error" actionLabel="Tentar de novo" (action)="update.tap()">Não foi possível atualizar. Tente de novo.</sspc-banner>
       }
     </div>
-    <router-outlet />
+    @if (auth.status() !== 'restoring') {
+      <router-outlet />
+    }
   </div>
 </main>
 
@@ -45,4 +50,6 @@
   }
 }
 
-<sspc-tab-bar [items]="tabs" [activeId]="activeId()" ariaLabel="Principal" (itemSelect)="navigate($event)" />
+@if (chrome()) {
+  <sspc-tab-bar [items]="tabs" [activeId]="activeId()" ariaLabel="Principal" (itemSelect)="navigate($event)" />
+}

@@ -2,6 +2,7 @@ import { ApplicationConfig, provideBrowserGlobalErrorListeners, provideEnvironme
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { provideRouter } from '@angular/router';
 import { routes } from './app.routes';
+import { Auth } from './core/auth/auth';
 import { authInterceptor } from './core/auth/auth-interceptor';
 import { provideServiceWorker } from '@angular/service-worker';
 import { isSecureOrigin } from './core/secure-context';
@@ -12,6 +13,10 @@ export const appConfig: ApplicationConfig = {
     provideBrowserGlobalErrorListeners(),
     provideRouter(routes),
     provideHttpClient(withInterceptors([authInterceptor])),
+    // Reads the saved identity, locally; bootstrap does not wait for it (FR-009).
+    provideEnvironmentInitializer(() => {
+      void inject(Auth).restore();
+    }),
     // Asks once for persistent storage at start-up; never blocks the app (SEC-012).
     provideEnvironmentInitializer(() => {
       void inject(StoragePersistence).request();

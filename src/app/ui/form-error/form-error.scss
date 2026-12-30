@@ -1,0 +1,22 @@
+// SspcFormError: tokens only. No box and no margin while there is no message.
+:host {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sspc-spacing-2);
+  color: var(--sspc-color-error);
+}
+
+:host(.sspc-form-error--shown) {
+  margin-top: calc(var(--sspc-spacing-base) * 1.5);
+}
+
+.sspc-form-error__icon {
+  flex: none;
+  width: calc(var(--sspc-spacing-base) * 3.5);
+  height: calc(var(--sspc-spacing-base) * 3.5);
+}
+
+.sspc-form-error__message {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

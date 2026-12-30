@@ -1,0 +1,115 @@
+// Table-driven spec for authGuard and guestGuard (contracts/auth-client.md §Functional guards).
+import { TestBed } from '@angular/core/testing';
+import {
+  ActivatedRouteSnapshot,
+  GuardResult,
+  Router,
+  RouterStateSnapshot,
+  UrlTree,
+  provideRouter,
+} from '@angular/router';
+import { useFakeDb } from '@sspc/testing/fake-db';
+import { FakeAuth } from '@sspc/testing/fakes';
+import { SSPC_DB, SspcDb } from '../db/sspc-db';
+import { Auth } from './auth';
+import { authGuard, guestGuard } from './auth-guard';
+
+describe('guards', () => {
+  const db = useFakeDb((options) => new SspcDb(options));
+  let auth: FakeAuth;
+
+  beforeEach(() => {
+    auth = new FakeAuth('unauthenticated');
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([
+          { path: '', children: [] },
+          { path: 'sobre', children: [] },
+          { path: 'entrar', children: [], data: { bare: true } },
+          { path: '**', redirectTo: '' },
+        ]),
+        { provide: Auth, useValue: auth },
+        { provide: SSPC_DB, useFactory: db },
+      ],
+    });
+  });
+
+  const run = (guard: typeof authGuard, url: string) =>
+    TestBed.runInInjectionContext(
+      () =>
+        guard({} as ActivatedRouteSnapshot, { url } as RouterStateSnapshot) as Promise<GuardResult>,
+    );
+
+  const shown = (result: GuardResult) =>
+    result instanceof UrlTree ? TestBed.inject(Router).serializeUrl(result) : result;
+
+  it.each([
+    {
+      name: 'given a signed-in person, then the route is allowed',
+      input: { status: 'authenticated' as const, url: '/sobre' },
+      output: { result: true as boolean | string, saved: undefined as string | undefined },
+    },
+    {
+      name: 'given a signed-out person, then they go to sign-in and the path is saved',
+      input: { status: 'unauthenticated' as const, url: '/sobre?x=1#y' },
+      output: { result: '/entrar', saved: '/sobre' },
+    },
+    {
+      name: 'given the start page, then there is nothing to save',
+      input: { status: 'unauthenticated' as const, url: '/' },
+      output: { result: '/entrar', saved: undefined },
+    },
+    ...['//evil.example', '/entrar', '/api/v1/me', '/zzz'].map((url) => ({
+      name: `given the refused path ${url}, then it is not saved`,
+      input: { status: 'unauthenticated' as const, url },
+      output: { result: '/entrar' as boolean | string, saved: undefined },
+    })),
+  ])('authGuard: $name', async ({ input, output }) => {
+    // given
+    auth.status.set(input.status);
+    // when
+    const result = await run(authGuard, input.url);
+    // then
+    expect(shown(result)).toBe(output.result);
+    const saved = (await db().meta.get('returnTo'))?.value as { path: string } | undefined;
+    expect(saved?.path).toBe(output.saved);
+  });
+
+  it('authGuard: given the local read is pending, then it waits for it', async () => {
+    // given
+    auth.status.set('restoring');
+    let finish: () => void = () => undefined;
+    auth.restored = new Promise<void>((resolve) => (finish = resolve));
+    let result: GuardResult | undefined;
+    const pending = run(authGuard, '/sobre').then((value) => (result = value));
+    await Promise.resolve();
+    expect(result).toBeUndefined();
+    // when
+    auth.status.set('authenticated');
+    finish();
+    await pending;
+    // then
+    expect(result).toBe(true);
+  });
+
+  it.each([
+    {
+      name: 'given a signed-in person, then sign-in goes home',
+      input: 'authenticated',
+      output: '/',
+    },
+    {
+      name: 'given a signed-out person, then sign-in is allowed',
+      input: 'unauthenticated',
+      output: true,
+    },
+  ] as const)('guestGuard: $name', async ({ input, output }) => {
+    // given
+    auth.status.set(input);
+    // when
+    const result = await run(guestGuard, '/entrar');
+    // then
+    expect(shown(result)).toBe(output);
+  });
+});

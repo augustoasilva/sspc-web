@@ -1,0 +1,48 @@
+<div class="sspc-text-field__head">
+  <label class="sspc-text-field__label type-label-md" [attr.for]="inputId">{{ label() }}</label>
+  @if (tag()) {
+    <span class="sspc-text-field__tag type-label-sm">{{ tag() }}</span>
+  }
+</div>
+<div class="sspc-text-field__control" (focusout)="onFocusOut($event)">
+  <input
+    #input
+    class="sspc-text-field__input type-body-md"
+    [class.sspc-text-field__input--trailing]="canReveal() || invalid()"
+    [id]="inputId"
+    [type]="inputType()"
+    [value]="value()"
+    [disabled]="disabled()"
+    [attr.placeholder]="placeholder()"
+    [attr.autocomplete]="autocomplete()"
+    [attr.inputmode]="inputmode()"
+    [attr.autocapitalize]="type() === 'text' ? null : 'none'"
+    [attr.spellcheck]="type() === 'text' ? null : 'false'"
+    [attr.aria-invalid]="invalid() ? 'true' : null"
+    [attr.aria-describedby]="describedBy()"
+    (input)="onInput(input.value)"
+    (blur)="onTouched()"
+  />
+  @if (canReveal()) {
+    <!-- preventDefault keeps focus, the keyboard and the caret in the input. -->
+    <button
+      #reveal
+      type="button"
+      class="sspc-text-field__reveal"
+      [attr.aria-label]="revealed() ? hideLabel() : showLabel()"
+      [attr.aria-pressed]="revealed()"
+      [disabled]="disabled()"
+      (mousedown)="$event.preventDefault()"
+      (click)="toggle(reveal)"
+    >
+      @if (revealed()) {
+        <svg lucideEye aria-hidden="true"></svg>
+      } @else {
+        <svg lucideEyeOff aria-hidden="true"></svg>
+      }
+    </button>
+  } @else if (invalid()) {
+    <svg lucideCircleAlert class="sspc-text-field__error-icon" aria-hidden="true"></svg>
+  }
+</div>
+<ng-content select="[error]" />

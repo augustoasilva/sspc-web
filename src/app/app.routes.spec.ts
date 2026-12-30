@@ -2,6 +2,7 @@
 // the unit-test build (research R-05), so the catalogue is toggled by the argument instead.
 import { Route } from '@angular/router';
 import { buildRoutes } from './app.routes';
+import { authGuard, guestGuard } from './core/auth/auth-guard';
 
 const catalogRoute: Route = { path: '_ds', loadChildren: () => Promise.resolve([]) };
 
@@ -26,4 +27,27 @@ describe('buildRoutes', () => {
     // then
     expect(wildcard?.redirectTo).toBe('');
   });
+});
+
+describe('buildRoutes guards', () => {
+  const routes = buildRoutes(catalogRoute);
+
+  it('given the sign-in route, then it is bare, titled Entrar and for guests only', () => {
+    // given / when
+    const entrar = routes.find((entry) => entry.path === 'entrar');
+    // then
+    expect(entrar?.canActivate).toEqual([guestGuard]);
+    expect(entrar?.data).toEqual({ title: 'Entrar', bare: true });
+    expect(entrar?.loadChildren).toBeDefined();
+  });
+
+  it.each([{ path: '' }, { path: 'sobre' }, { path: '_ds' }])(
+    'given the private route "$path", then it has authGuard',
+    ({ path }) => {
+      // given / when
+      const route = routes.find((entry) => entry.path === path);
+      // then
+      expect(route?.canActivate).toEqual([authGuard]);
+    },
+  );
 });

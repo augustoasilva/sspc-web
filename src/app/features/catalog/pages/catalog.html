@@ -78,3 +78,23 @@
     </div>
   }
 </details>
+
+<details class="sspc-catalog__section" data-section="form-error" open>
+  <summary><span class="type-title-md">Erro de campo</span><span class="sspc-catalog__count type-label-sm">2 estados</span></summary>
+  @for (theme of themes; track theme) {
+    <div class="sspc-catalog__theme" [attr.data-theme]="theme" [style.color-scheme]="theme">
+      <p class="type-label-sm">{{ theme === 'light' ? 'Claro' : 'Escuro' }}</p>
+      <sspc-form-error-section />
+    </div>
+  }
+</details>
+
+<details class="sspc-catalog__section" data-section="text-field" open>
+  <summary><span class="type-title-md">Campo de texto</span><span class="sspc-catalog__count type-label-sm">6 estados</span></summary>
+  @for (theme of themes; track theme) {
+    <div class="sspc-catalog__theme" [attr.data-theme]="theme" [style.color-scheme]="theme">
+      <p class="type-label-sm">{{ theme === 'light' ? 'Claro' : 'Escuro' }}</p>
+      <sspc-text-field-section />
+    </div>
+  }
+</details>

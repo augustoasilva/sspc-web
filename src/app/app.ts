@@ -3,6 +3,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRouteSnapshot, NavigationEnd, Router, RouterOutlet } from '@angular/router';
 import { LucideWifi, LucideWifiOff } from '@lucide/angular';
 import { filter, map } from 'rxjs';
+import { Auth } from './core/auth/auth';
 import { Connectivity } from './core/connectivity';
 import { SecureContext } from './core/secure-context';
 import { AppUpdate } from './core/app-update';
@@ -14,7 +15,8 @@ import { SspcTabBar, TabItem } from './ui/tab-bar/tab-bar';
 
 // The shell: app bar with the connection chip, a banner slot under it (the insecure-connection
 // notice on plain HTTP), the routed page, and the bottom tab bar. The title and the back
-// control come from route data.
+// control come from route data. The bars show only to a signed-in person on a route that is not
+// `bare`, and the page waits for the local identity read (FR-041). Banners always show.
 @Component({
   selector: 'sspc-root',
   imports: [RouterOutlet, LucideWifi, LucideWifiOff, SspcAppBar, SspcBanner, SspcDialog, SspcStatusChip, SspcTabBar],
@@ -25,6 +27,7 @@ export class App {
   protected readonly connectivity = inject(Connectivity);
   protected readonly secureContext = inject(SecureContext);
   protected readonly update = inject(AppUpdate);
+  protected readonly auth = inject(Auth);
   private readonly router = inject(Router);
 
   private readonly url = toSignal(
@@ -37,6 +40,8 @@ export class App {
 
   protected readonly title = computed(() => this.readRouteData('title', 'SSPC Studio'));
   protected readonly showBack = computed(() => this.readRouteData('back', false));
+  protected readonly bare = computed(() => this.readRouteData('bare', false));
+  protected readonly chrome = computed(() => this.auth.status() === 'authenticated' && !this.bare());
   // The update banner stays while the dialog is open or the update is applying (US6, T104).
   protected readonly updateBannerShown = computed(() => ['ready', 'confirming', 'applying'].includes(this.update.state()));
   protected readonly activeId = computed(() => (this.url().startsWith('/sobre') ? 'about' : 'home'));
