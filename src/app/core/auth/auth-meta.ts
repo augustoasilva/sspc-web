@@ -83,6 +83,17 @@ export class AuthMeta {
     await this.db.meta.delete('returnTo');
   }
 
+  // When the next record expires, or null; for the one timer that deletes it.
+  async nextExpiry(): Promise<number | null> {
+    const records = await this.db.meta.bulkGet(['lastEmail', 'returnTo']);
+    const times = records
+      .map((record) => record?.value)
+      .flatMap((value) =>
+        isRecord(value) && typeof value['expiresAt'] === 'number' ? [value['expiresAt']] : [],
+      );
+    return times.length ? Math.min(...times) : null;
+  }
+
   // Deletes what has expired; for launch and resume.
   async expireStale(): Promise<void> {
     await this.readLive('lastEmail');

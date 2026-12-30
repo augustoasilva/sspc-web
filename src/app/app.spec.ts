@@ -17,6 +17,7 @@ import { provideLocationMocks } from '@angular/common/testing';
 import { Router, provideRouter } from '@angular/router';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { App } from './app';
+import { authInterceptor } from './core/auth/auth-interceptor';
 import { routes } from './app.routes';
 import { AppBarHarness } from './ui/app-bar/app-bar.harness';
 import { TabBarHarness } from './ui/tab-bar/tab-bar.harness';
@@ -432,6 +433,157 @@ describe('App offline start', () => {
     expect(router.url).toBe('/');
     expect(home()).toBe(true);
     expect(root.querySelector('[data-slot="banner"] sspc-banner')).toBeNull();
-    expect(root.querySelector('sspc-login-page')).toBeNull();
+    expect(root.querySelector('sspc-login')).toBeNull();
+  });
+});
+
+// A session end that cannot save yet keeps the screen and says so (FR-016a).
+describe('App blocked session end', () => {
+  const MESSAGE = 'Não foi possível guardar seu texto. Tente guardar de novo.';
+
+  afterEach(() => TestBed.resetTestingModule());
+
+  async function render() {
+    const auth = new FakeAuth();
+    TestBed.configureTestingModule({
+      imports: [App],
+      providers: [
+        provideRouter([{ path: '', children: [] }]),
+        provideLocationMocks(),
+        { provide: SwUpdate, useValue: new FakeSwUpdate() },
+        { provide: RELOAD_PAGE, useValue: vi.fn() },
+        { provide: Auth, useValue: auth },
+        { provide: SecureContext, useValue: new FakeSecureContext() },
+      ],
+    });
+    await TestBed.inject(Router).navigateByUrl('/');
+    const fixture = TestBed.createComponent(App);
+    const root = fixture.nativeElement as HTMLElement;
+    const settle = async () => {
+      fixture.detectChanges();
+      await fixture.whenStable();
+    };
+    await settle();
+    const banner = () => root.querySelector('[data-slot="banner"] sspc-banner');
+    return { auth, root, settle, banner };
+  }
+
+  it.each([
+    {
+      name: 'given a blocked session end, then an info banner offers a retry',
+      input: { blocked: true, ending: true },
+      output: true,
+    },
+    {
+      name: 'given a blocked sign-out, then the shell shows no banner',
+      input: { blocked: true, ending: false },
+      output: false,
+    },
+    {
+      name: 'given a session end that is not blocked, then there is no banner',
+      input: { blocked: false, ending: true },
+      output: false,
+    },
+  ])('$name', async ({ input, output }) => {
+    // given
+    const { auth, banner, settle } = await render();
+    // when
+    auth.saveBlocked.set(input.blocked);
+    auth.ending.set(input.ending);
+    await settle();
+    // then
+    expect(banner() !== null).toBe(output);
+    if (!output) return;
+    expect(banner()?.getAttribute('data-tone')).toBe('info');
+    expect(banner()?.textContent).toContain(MESSAGE);
+    expect(banner()?.querySelector('.sspc-banner__message--truncate')).toBeNull();
+    banner()?.querySelector('button')?.click();
+    expect(auth.retryCalls).toBe(1);
+  });
+
+  it('given the save succeeds, then the banner goes away', async () => {
+    // given
+    const { auth, banner, settle } = await render();
+    auth.saveBlocked.set(true);
+    auth.ending.set(true);
+    await settle();
+    // when
+    auth.saveBlocked.set(false);
+    await settle();
+    // then
+    expect(banner()).toBeNull();
+  });
+});
+
+// A session ended by the server, end to end through the real Auth and interceptor. A cross-site
+// entry is the same launch: the app reads only its saved copy, and only a protected 401 ends it.
+describe('App session end', () => {
+  const db = useFakeDb((options) => new SspcDb(options));
+  const me = { id: 'u1', name: 'Nome da pessoa', email: 'nome@example.com' };
+
+  afterEach(() => TestBed.resetTestingModule());
+
+  async function launch(saved: boolean) {
+    if (saved) await db().meta.put({ key: 'user', value: me });
+    TestBed.configureTestingModule({
+      imports: [App],
+      providers: [
+        provideRouter(routes),
+        provideLocationMocks(),
+        provideHttpClient(withInterceptors([authInterceptor])),
+        provideHttpClientTesting(),
+        { provide: SwUpdate, useValue: new FakeSwUpdate() },
+        { provide: RELOAD_PAGE, useValue: vi.fn() },
+        { provide: SSPC_DB, useFactory: db },
+        { provide: Connectivity, useValue: new FakeConnectivity() },
+        { provide: SecureContext, useValue: new FakeSecureContext() },
+      ],
+    });
+    const fixture = TestBed.createComponent(App);
+    const root = fixture.nativeElement as HTMLElement;
+    const router = TestBed.inject(Router);
+    const http = TestBed.inject(HttpTestingController);
+    const answer = async (status: number, body: object | null = null) =>
+      vi.waitFor(() => {
+        fixture.detectChanges();
+        http.expectOne('/api/v1/me').flush(body, { status, statusText: 'x' });
+      });
+    const shows = async (selector: string) =>
+      vi.waitFor(() => {
+        fixture.detectChanges();
+        expect(root.querySelector(selector)).not.toBeNull();
+      });
+    return { fixture, root, router, http, answer, shows };
+  }
+
+  it('given the server says 401, then sign-in shows once, explains and has the email', async () => {
+    // given
+    const { root, router, answer, shows } = await launch(true);
+    void router.navigateByUrl('/sobre');
+    // when
+    await answer(401);
+    // then
+    await shows('sspc-login');
+    await shows('[data-slot="login-banner"] sspc-banner');
+    expect(router.url).toBe('/entrar');
+    expect(root.querySelectorAll('sspc-banner')).toHaveLength(1);
+    expect(root.textContent).toContain('Sua sessão terminou.');
+    expect(root.querySelector<HTMLInputElement>('input[autocomplete="username"]')?.value).toBe(
+      me.email,
+    );
+    expect(root.textContent).not.toContain(me.name);
+    expect((await db().meta.get('user'))?.value).toBeUndefined();
+  });
+
+  it('given nothing saved, then private data shows only for what /me establishes', async () => {
+    // given
+    const { root, router, answer, shows } = await launch(false);
+    void router.navigateByUrl('/sobre');
+    expect(root.textContent).not.toContain(me.name);
+    // when
+    await answer(200, me);
+    // then
+    await shows('sspc-about-page');
+    expect(root.textContent).toContain(me.name);
   });
 });

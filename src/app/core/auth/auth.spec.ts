@@ -4,15 +4,21 @@
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
 import { useFakeDb } from '@sspc/testing/fake-db';
-import { FakeConnectivity, FakeSecureContext } from '@sspc/testing/fakes';
+import {
+  FakeConnectivity,
+  FakeSecureContext,
+  FakeTypingPause,
+  FakeUnsavedSource,
+} from '@sspc/testing/fakes';
 import { Connectivity } from '../connectivity';
 import { SSPC_DB, SspcDb } from '../db/sspc-db';
 import { SecureContext } from '../secure-context';
+import { TypingPause } from '../typing-pause';
 import { UnsavedWork } from '../unsaved-work';
 import { Auth, SignInResult } from './auth';
-import { AuthMeta } from './auth-meta';
+import { AuthMeta, PREFILL_TTL_MS } from './auth-meta';
 
 const LOGIN = '/api/v1/auth/login';
 const ME = '/api/v1/me';
@@ -652,5 +658,382 @@ describe('Auth confirmation', () => {
     expect(request.cancelled).toBe(true);
     expect(auth.status()).toBe('unauthenticated');
     http.expectNone(ME);
+  });
+});
+
+// The server has ended the session (FR-016 to FR-019, contracts/auth-client.md §Session end).
+describe('Auth session end', () => {
+  const db = useFakeDb((options) => new SspcDb(options));
+  let pause: FakeTypingPause;
+  let navigate: ReturnType<typeof vi.fn>;
+  let router: Router;
+  let work: UnsavedWork;
+  let http: HttpTestingController;
+
+  beforeEach(() => {
+    pause = new FakeTypingPause();
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([
+          { path: '', children: [] },
+          { path: 'sobre', children: [] },
+          { path: 'entrar', children: [] },
+        ]),
+        { provide: SSPC_DB, useFactory: db },
+        { provide: Connectivity, useValue: new FakeConnectivity() },
+        { provide: SecureContext, useValue: new FakeSecureContext() },
+        { provide: TypingPause, useValue: pause },
+      ],
+    });
+    http = TestBed.inject(HttpTestingController);
+    router = TestBed.inject(Router);
+    work = TestBed.inject(UnsavedWork);
+  });
+
+  afterEach(() => {
+    TestBed.resetTestingModule();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    Reflect.deleteProperty(document, 'visibilityState');
+  });
+
+  const settle = async () => {
+    for (let i = 0; i < 30; i += 1) await turn();
+  };
+
+  async function signedIn(url = '/sobre'): Promise<Auth> {
+    await db().meta.put({ key: 'user', value: me });
+    const auth = TestBed.inject(Auth);
+    await auth.restore();
+    await router.navigateByUrl(url);
+    navigate = vi.spyOn(router, 'navigateByUrl') as unknown as ReturnType<typeof vi.fn>;
+    return auth;
+  }
+
+  const track = (source: FakeUnsavedSource) =>
+    TestBed.runInInjectionContext(() => work.register(source));
+
+  const saved = async (key: string) => (await db().meta.get(key))?.value;
+
+  // Lets every wait for a typing pause end; the real service answers at once when idle.
+  async function pauses(): Promise<void> {
+    for (let i = 0; i < 4; i += 1) {
+      pause.resolve();
+      await settle();
+    }
+  }
+
+  // Ends the session with nothing being typed.
+  async function end(auth: Auth): Promise<void> {
+    void auth.sessionEnded();
+    await settle();
+    await pauses();
+  }
+
+  const expectUntouched = async (auth: Auth) => {
+    expect(auth.status()).toBe('authenticated');
+    expect(await saved('user')).toEqual(me);
+    expect(await saved('lastEmail')).toBeUndefined();
+    expect(navigate).not.toHaveBeenCalled();
+  };
+
+  it('given a session end, then nothing happens before the typing pause', async () => {
+    // given
+    const auth = await signedIn();
+    // when
+    void auth.sessionEnded();
+    await settle();
+    // then
+    expect(auth.ending()).toBe(true);
+    await expectUntouched(auth);
+  });
+
+  it('given the pause, then the identity is removed, what resumes it is kept and sign-in opens', async () => {
+    // given
+    const auth = await signedIn('/sobre');
+    const owner = vi.spyOn(work, 'setOwner');
+    const before = auth.generation();
+    // when
+    await end(auth);
+    // then
+    expect(await saved('user')).toBeUndefined();
+    expect(await saved('lastEmail')).toEqual({
+      email: me.email,
+      expiresAt: expect.any(Number),
+    });
+    expect((await saved('lastEmail')) as { expiresAt: number }).toSatisfy(
+      (value: { expiresAt: number }) =>
+        Math.abs(value.expiresAt - Date.now() - PREFILL_TTL_MS) < 5_000,
+    );
+    expect(await saved('returnTo')).toMatchObject({ path: '/sobre', ownerId: me.id });
+    expect(owner).toHaveBeenLastCalledWith(null);
+    expect(auth.status()).toBe('unauthenticated');
+    expect(auth.user()).toBeNull();
+    expect(auth.prefillEmail()).toBe(me.email);
+    expect(auth.generation()).toBeGreaterThan(before);
+    expect(navigate).toHaveBeenCalledExactlyOnceWith('/entrar', { replaceUrl: true });
+    expect(router.url).toBe('/entrar');
+    expect(auth.ending()).toBe(false);
+    expect(auth.takeSessionEnded()).toBe(true);
+    expect(auth.takeSessionEnded()).toBe(false);
+  });
+
+  it('given a second 401 while ending, then the session ends once', async () => {
+    // given
+    const auth = await signedIn();
+    // when
+    void auth.sessionEnded();
+    void auth.sessionEnded();
+    await end(auth);
+    // then
+    expect(navigate).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { name: 'given nobody is signed in, then a 401 is ignored', input: 'signed-out' },
+    { name: 'given an answer from an earlier session, then it is ignored', input: 'earlier' },
+  ])('$name', async ({ input }) => {
+    // given
+    if (input === 'signed-out') {
+      const auth = TestBed.inject(Auth);
+      await auth.restore();
+      const spy = vi.spyOn(router, 'navigateByUrl');
+      // when
+      await end(auth);
+      // then
+      expect(spy).not.toHaveBeenCalled();
+      expect(auth.ending()).toBe(false);
+      expect(auth.takeSessionEnded()).toBe(false);
+      return;
+    }
+    const auth = await signedIn();
+    // when
+    void auth.sessionEnded(auth.generation() - 1);
+    await settle();
+    await pauses();
+    // then
+    expect(auth.ending()).toBe(false);
+    await expectUntouched(auth);
+  });
+
+  it.each([
+    {
+      name: 'given a dirty source with no save routine',
+      input: () => new FakeUnsavedSource('absent'),
+      fix: (source: FakeUnsavedSource) => source.dirty.set(false),
+    },
+    {
+      name: 'given a dirty source whose save fails',
+      input: () => new FakeUnsavedSource('reject'),
+      fix: (source: FakeUnsavedSource) => (source.flushResult = 'resolve'),
+    },
+  ])('$name, then navigation is blocked until a retry succeeds', async ({ input, fix }) => {
+    // given
+    const auth = await signedIn();
+    const source = input();
+    track(source);
+    // when
+    await end(auth);
+    // then
+    expect(auth.saveBlocked()).toBe(true);
+    expect(source.dirty()).toBe(true);
+    await expectUntouched(auth);
+    // a retry that still cannot save changes nothing
+    auth.retrySessionEnd();
+    await settle();
+    await pauses();
+    expect(auth.saveBlocked()).toBe(true);
+    await expectUntouched(auth);
+    // when
+    fix(source);
+    auth.retrySessionEnd();
+    await settle();
+    await pauses();
+    // then
+    expect(auth.saveBlocked()).toBe(false);
+    expect(auth.status()).toBe('unauthenticated');
+    expect(router.url).toBe('/entrar');
+  });
+
+  it('given a dirty source that can save, then it is saved before the identity is removed', async () => {
+    // given
+    const auth = await signedIn();
+    const order: string[] = [];
+    const source = new FakeUnsavedSource();
+    const flush = source.flush as () => Promise<void>;
+    track({
+      ...source,
+      dirty: source.dirty,
+      flush: async () => {
+        order.push(`save user=${(await saved('user')) !== undefined}`);
+        await flush();
+      },
+    } as FakeUnsavedSource);
+    // when
+    await end(auth);
+    // then
+    expect(order).toEqual(['save user=true']);
+    expect(auth.status()).toBe('unauthenticated');
+  });
+
+  it.each([
+    { name: 'given a hold before the end', input: 'before' },
+    { name: 'given a hold while waiting for the pause', input: 'pause' },
+    { name: 'given a hold while a save is blocked', input: 'blocked' },
+  ])('$name, then nothing is removed until the release', async ({ input }) => {
+    // given
+    const auth = await signedIn();
+    const source = new FakeUnsavedSource(input === 'blocked' ? 'reject' : 'resolve');
+    track(source);
+    if (input === 'before') auth.holdSessionEnd();
+    void auth.sessionEnded();
+    await settle();
+    if (input === 'pause') auth.holdSessionEnd();
+    await pauses();
+    if (input === 'blocked') {
+      auth.holdSessionEnd();
+      source.flushResult = 'resolve';
+      auth.retrySessionEnd();
+      await settle();
+    }
+    await expectUntouched(auth);
+    // when
+    auth.releaseSessionEnd();
+    await settle();
+    await pauses();
+    // then
+    expect(auth.status()).toBe('unauthenticated');
+    expect(router.url).toBe('/entrar');
+  });
+
+  it('given a me answer that arrives while the session is ending, then it is discarded', async () => {
+    // given
+    const auth = await signedIn();
+    void auth.confirm();
+    await turn();
+    const late = http.expectOne(ME);
+    void auth.sessionEnded();
+    await settle();
+    // when
+    late.flush({ ...me, name: 'Outro nome' });
+    await settle();
+    await pauses();
+    // then
+    expect(await saved('user')).toBeUndefined();
+    expect(auth.user()).toBeNull();
+  });
+
+  // A device evicted by a sixth sign-in learns it from its next protected 401: the same path.
+  it('given the same account signs in again, then it returns to the saved screen', async () => {
+    // given
+    const auth = await signedIn('/sobre');
+    await end(auth);
+    // when
+    const result = auth.signIn('nome@example.com', PASSWORD);
+    await turn();
+    http.expectOne(LOGIN).flush(null, { status: 204, statusText: 'x' });
+    await turn();
+    http.expectOne(ME).flush(me);
+    // then
+    expect(await result).toEqual({ outcome: 'ok', returnTo: '/sobre' });
+    expect(auth.prefillEmail()).toBeNull();
+    expect(await saved('lastEmail')).toBeUndefined();
+    expect(auth.takeSessionEnded()).toBe(false);
+  });
+
+  it.each([
+    { name: 'given another account signs in', input: { id: 'u2', later: 0 } },
+    { name: 'given the same account signs in after 24 hours', input: { id: 'u1', later: 1 } },
+  ])('$name, then no saved screen is restored', async ({ input }) => {
+    // given
+    const auth = await signedIn('/sobre');
+    await end(auth);
+    if (input.later) {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(Date.now() + PREFILL_TTL_MS);
+    }
+    // when
+    const result = auth.signIn('nome@example.com', PASSWORD);
+    await turn();
+    http.expectOne(LOGIN).flush(null, { status: 204, statusText: 'x' });
+    await turn();
+    http.expectOne(ME).flush({ ...me, id: input.id });
+    // then
+    expect(await result).toEqual({ outcome: 'ok', returnTo: null });
+  });
+
+  const fakeClock = () =>
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'Date'] });
+
+  it.each([
+    { name: 'given the app is running', input: 'session-end' },
+    { name: 'given the app is launched again', input: 'restore' },
+  ])('$name, then one timer deletes the prefill at its expiry', async ({ input }) => {
+    // given
+    fakeClock();
+    let auth: Auth;
+    if (input === 'session-end') {
+      auth = await signedIn();
+      await end(auth);
+    } else {
+      await TestBed.inject(AuthMeta).saveLastEmail(me.email);
+      await TestBed.inject(AuthMeta).saveReturnTo('/sobre', me.id);
+      auth = TestBed.inject(Auth);
+      await auth.restore();
+    }
+    expect(auth.prefillEmail()).toBe(me.email);
+    expect(vi.getTimerCount()).toBe(1);
+    // when
+    await vi.advanceTimersByTimeAsync(PREFILL_TTL_MS);
+    await settle();
+    // then
+    expect(auth.prefillEmail()).toBeNull();
+    expect(await db().meta.toArray()).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('given the app is resumed after the expiry, then the prefill is deleted', async () => {
+    // given
+    vi.useFakeTimers({ toFake: ['Date'] });
+    await TestBed.inject(AuthMeta).saveLastEmail(me.email);
+    const auth = TestBed.inject(Auth);
+    await auth.restore();
+    auth.startConfirming();
+    vi.setSystemTime(Date.now() + PREFILL_TTL_MS);
+    // when
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => 'visible',
+    });
+    document.dispatchEvent(new Event('visibilitychange'));
+    await settle();
+    // then
+    expect(auth.prefillEmail()).toBeNull();
+    expect(await saved('lastEmail')).toBeUndefined();
+    http.match(ME);
+  });
+
+  // Account scope (FR-021, FR-041): what one account left is never counted for another.
+  it('given rows of one account, when another signs in while they are counted, then none show', async () => {
+    // given
+    const auth = await signedIn();
+    await db().outbox.add({ id: '1', ownerId: me.id });
+    await end(auth);
+    const other = { id: 'u2', name: 'Outra pessoa', email: 'outra@example.com' };
+    const result = auth.signIn(other.email, PASSWORD);
+    await turn();
+    http.expectOne(LOGIN).flush(null, { status: 204, statusText: 'x' });
+    await turn();
+    const counted = work.hasUnsynced();
+    http.expectOne(ME).flush(other);
+    // when
+    await result;
+    // then
+    expect(await counted).toBe(false);
+    expect(await work.hasUnsynced()).toBe(false);
+    expect(await db().outbox.count()).toBe(1);
   });
 });

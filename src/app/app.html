@@ -18,6 +18,11 @@
       @if (!secureContext.secure && !bare()) {
         <sspc-banner tone="error">{{ secureContext.message }}</sspc-banner>
       }
+      @if (auth.saveBlocked() && auth.ending()) {
+        <sspc-banner tone="info" wrap actionLabel="Tentar de novo" (action)="auth.retrySessionEnd()">
+          Não foi possível guardar seu texto. Tente guardar de novo.
+        </sspc-banner>
+      }
       @if (updateBannerShown()) {
         <sspc-banner
           tone="info"

@@ -156,4 +156,23 @@ describe('AuthMeta', () => {
     // then
     expect(await keys()).toEqual([]);
   });
+
+  it.each([
+    { name: 'given nothing that expires, then there is no next expiry', input: 0, output: null },
+    {
+      name: 'given two records, then the earlier expiry is next',
+      input: 2,
+      output: START + PREFILL_TTL_MS,
+    },
+  ])('$name', async ({ input, output }) => {
+    // given
+    await meta.saveReturnTo('/sobre');
+    if (input) {
+      await meta.saveLastEmail(user.email);
+      vi.setSystemTime(START + 1000);
+      await meta.saveReturnTo('/sobre', user.id);
+    }
+    // when / then
+    expect(await meta.nextExpiry()).toBe(output);
+  });
 });

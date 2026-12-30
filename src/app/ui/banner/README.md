@@ -5,11 +5,11 @@ Selector: `sspc-banner`.
 **Purpose**: a message shown in the page flow under the app bar, with at most one action.
 
 **Tones**: `info` (default; secondary container), `error` (error container).
-**Inputs**: `tone`, `actionLabel` (optional; no action when absent), `busy` (false; shows the action's loading state and disables it; ignored without an action).
+**Inputs**: `tone`, `actionLabel` (optional; no action when absent), `busy` (false; shows the action's loading state and disables it; ignored without an action), `wrap` (false; with an action, lets a message that must be read in full wrap).
 **Slots**: `[icon]`, default (message).
 **Outputs**: `action`, emitted only when an action is rendered.
 
-**Layout**: radius 20, padding 16. With an action the message truncates on one line and the action stays on the right. With no action the message wraps (the insecure-connection notice is read in full).
+**Layout**: radius 20, padding 16. With an action the message truncates on one line, unless `wrap` is set, and the action stays on the right. With no action the message wraps (the insecure-connection notice is read in full).
 
 **Accessibility**: `role="status"`, polite. No close control.
 

@@ -8,6 +8,7 @@ import { firstValueFrom, timeout } from 'rxjs';
 import type { components } from '../api/schema';
 import { Connectivity } from '../connectivity';
 import { SecureContext } from '../secure-context';
+import { TypingPause } from '../typing-pause';
 import { UnsavedWork } from '../unsaved-work';
 import { AuthMeta, SavedUser } from './auth-meta';
 import { isRouteIn, validateReturnPath } from './return-path';
@@ -38,20 +39,34 @@ export class Auth {
   private readonly secureContext = inject(SecureContext);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
+  // Injected at start-up with this service, so that it sees every keystroke.
+  private readonly typingPause = inject(TypingPause);
 
   private readonly statusState = signal<AuthStatus>('restoring');
   private readonly userState = signal<SavedUser | null>(null);
   private readonly confirmedState = signal(false);
   private readonly endingState = signal(false);
+  // Counts local sessions, so that an answer asked for in an earlier one is not applied.
+  private readonly generationState = signal(0);
+  private readonly saveBlockedState = signal(false);
+  private readonly prefillState = signal<string | null>(null);
   readonly status = this.statusState.asReadonly();
   readonly user = this.userState.asReadonly();
   readonly confirmed = this.confirmedState.asReadonly();
   readonly ending = this.endingState.asReadonly();
+  readonly generation = this.generationState.asReadonly();
+  // A session end is waiting because typed text could not be saved (FR-016a).
+  readonly saveBlocked = this.saveBlockedState.asReadonly();
+  // The address of the session the server ended, while its 24 hours last (FR-019).
+  readonly prefillEmail = this.prefillState.asReadonly();
 
   private restoring: Promise<void> | undefined;
   private signingIn = false;
-  // Counts changes of account, so that an answer asked for before one is not applied to it.
-  private generation = 0;
+  private sessionExpired = false;
+  private held = false;
+  private releaseWaiters: (() => void)[] = [];
+  private retry: (() => void) | undefined;
+  private expiryTimer: ReturnType<typeof setTimeout> | undefined;
   private watching = false;
   private checking: Promise<void> | undefined;
   private lastCheckStart = -Infinity;
@@ -59,7 +74,10 @@ export class Auth {
   private guardCheck: Promise<void> | undefined;
 
   constructor() {
-    this.destroyRef.onDestroy(() => clearTimeout(this.trailingCheck));
+    this.destroyRef.onDestroy(() => {
+      clearTimeout(this.trailingCheck);
+      clearTimeout(this.expiryTimer);
+    });
   }
 
   // Reads the saved identity, once. It makes no request.
@@ -91,7 +109,9 @@ export class Auth {
     if (this.watching) return;
     this.watching = true;
     const onVisibility = () => {
-      if (document.visibilityState === 'visible') void this.confirm();
+      if (document.visibilityState !== 'visible') return;
+      void this.refreshPrefill();
+      void this.confirm();
     };
     const onOnline = () => void this.confirm();
     document.addEventListener('visibilitychange', onVisibility);
@@ -107,6 +127,69 @@ export class Auth {
   identityCheck(timeoutMs: number): Promise<void> {
     if (!this.connectivity.online()) return Promise.resolve();
     return (this.guardCheck ??= this.check(timeoutMs));
+  }
+
+  // The server no longer accepts the session: save what was typed, drop the identity and ask
+  // to sign in again. `generation` is the session the refused request was sent in.
+  async sessionEnded(generation = this.generationState()): Promise<void> {
+    if (this.endingState() || this.statusState() !== 'authenticated') return;
+    if (generation !== this.generationState()) return;
+    this.endingState.set(true);
+    try {
+      await this.saveTypedText();
+      const user = this.userState();
+      this.generationState.update((current) => current + 1);
+      if (user) await this.forget(user);
+      await this.refreshPrefill();
+      // What was typed while the records were written.
+      await this.saveTypedText();
+      this.sessionExpired = true;
+      this.unsaved.setOwner(null);
+      this.userState.set(null);
+      this.confirmedState.set(false);
+      this.statusState.set('unauthenticated');
+      await this.router.navigateByUrl('/entrar', { replaceUrl: true });
+    } finally {
+      this.endingState.set(false);
+    }
+  }
+
+  retrySessionEnd(): void {
+    this.retry?.();
+    this.retry = undefined;
+  }
+
+  // While held, a session end removes nothing and goes nowhere: a forced update goes first.
+  holdSessionEnd(): void {
+    this.held = true;
+  }
+
+  releaseSessionEnd(): void {
+    this.held = false;
+    for (const resolve of this.releaseWaiters.splice(0)) resolve();
+  }
+
+  // True once after a session end, for the sign-in screen to explain it once.
+  takeSessionEnded(): boolean {
+    const ended = this.sessionExpired;
+    this.sessionExpired = false;
+    return ended;
+  }
+
+  // Deletes what has expired and sets one timer for what expires next; there is no poll.
+  async refreshPrefill(): Promise<void> {
+    try {
+      await this.meta.expireStale();
+      const last = await this.meta.readLastEmail();
+      const next = await this.meta.nextExpiry();
+      clearTimeout(this.expiryTimer);
+      this.prefillState.set(last?.email ?? null);
+      if (next !== null) {
+        this.expiryTimer = setTimeout(() => void this.refreshPrefill(), next - Date.now());
+      }
+    } catch {
+      this.prefillState.set(null);
+    }
   }
 
   // `onLoginSettled` runs as soon as the login request has ended, before the identity is asked
@@ -131,7 +214,7 @@ export class Auth {
 
   private async readSaved(): Promise<void> {
     try {
-      await this.meta.expireStale();
+      await this.refreshPrefill();
       const user = await this.meta.readUser();
       if (user) {
         this.establish(user);
@@ -166,8 +249,9 @@ export class Auth {
 
   private async applyIdentity(timeoutMs: number): Promise<void> {
     this.lastCheckStart = Date.now();
-    const generation = this.generation;
-    const stale = () => generation !== this.generation || this.signingIn;
+    const generation = this.generationState();
+    const stale = () =>
+      generation !== this.generationState() || this.signingIn || this.endingState();
     try {
       const user = await this.fetchMe(timeoutMs);
       if (!user || stale()) return;
@@ -199,6 +283,8 @@ export class Auth {
       await this.meta.removeReturnTo();
       this.establish(user);
       this.confirmedState.set(true);
+      this.sessionExpired = false;
+      await this.refreshPrefill();
       return {
         outcome: 'ok',
         returnTo: validateReturnPath(returnTo, (path) => isRouteIn(this.router.config, path)),
@@ -208,8 +294,44 @@ export class Auth {
     }
   }
 
+  // Waits for a typing pause and for every dirty field to be saved. A field that cannot be
+  // saved blocks until a retry succeeds.
+  private async saveTypedText(): Promise<void> {
+    for (;;) {
+      await this.released();
+      await this.typingPause.idle();
+      if (this.held) continue;
+      const blocked = await this.unsaved.flushAll();
+      if (this.held) continue;
+      if (!blocked.length) break;
+      this.saveBlockedState.set(true);
+      await new Promise<void>((resolve) => (this.retry = resolve));
+    }
+    this.saveBlockedState.set(false);
+  }
+
+  private released(): Promise<void> {
+    if (!this.held) return Promise.resolve();
+    return new Promise((resolve) => this.releaseWaiters.push(resolve));
+  }
+
+  // The name goes at once. The address and the screen are kept, for this account and 24 hours.
+  private async forget(user: SavedUser): Promise<void> {
+    const path = validateReturnPath(this.router.url, (pathname) =>
+      isRouteIn(this.router.config, pathname),
+    );
+    try {
+      await this.meta.removeUser();
+      await this.meta.saveLastEmail(user.email);
+      if (path) await this.meta.saveReturnTo(path, user.id);
+      else await this.meta.removeReturnTo();
+    } catch {
+      // The session is over even when storage fails; a later 401 removes what stayed.
+    }
+  }
+
   private establish(user: SavedUser): void {
-    if (this.userState()?.id !== user.id) this.generation += 1;
+    if (this.userState()?.id !== user.id) this.generationState.update((current) => current + 1);
     this.unsaved.setOwner(user.id);
     this.userState.set(user);
     this.statusState.set('authenticated');

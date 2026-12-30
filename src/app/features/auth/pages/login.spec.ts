@@ -16,8 +16,10 @@ import { LoginPage } from './login';
 const EMAIL = 'nome@example.com';
 const PASSWORD = '  synthetic  ';
 
-async function setup(options: { secure?: boolean } = {}) {
+async function setup(options: { secure?: boolean; ended?: boolean; prefill?: string | null } = {}) {
   const auth = new FakeAuth('unauthenticated');
+  auth.sessionExpired = options.ended ?? false;
+  auth.prefillEmail.set(options.prefill ?? null);
   const secureContext = new FakeSecureContext();
   secureContext.secure = options.secure ?? true;
   TestBed.configureTestingModule({
@@ -370,5 +372,69 @@ describe('LoginPage failure banners', () => {
     expect(await shown(banners)).toEqual([]);
     expect(await button.isDisabled()).toBe(false);
     expect(auth.signInCalls.length).toBe(1);
+  });
+});
+
+// Arriving after the server ended the session (FR-018, FR-019).
+describe('LoginPage after an ended session', () => {
+  afterEach(() => document.body.replaceChildren());
+
+  const ENDED = 'Sua sessão terminou. Entre de novo; o que você escreveu foi mantido.';
+
+  const texts = async (banners: () => Promise<BannerHarness[]>) =>
+    Promise.all((await banners()).map(async (b) => [await b.tone(), await b.message()]));
+
+  it.each([
+    {
+      name: 'given an ended session, then one banner explains and the email is filled',
+      input: { ended: true, prefill: EMAIL },
+      output: { banners: [['info', ENDED]], email: EMAIL },
+    },
+    {
+      name: 'given a later opening within the prefill time, then only the email is filled',
+      input: { ended: false, prefill: EMAIL },
+      output: { banners: [], email: EMAIL },
+    },
+    {
+      name: 'given no ended session, then the screen is empty with no hint',
+      input: { ended: false, prefill: null },
+      output: { banners: [], email: '' },
+    },
+  ])('$name', async ({ input, output }) => {
+    // given / when
+    const { banners, email, password, root, auth, fixture } = await setup(input);
+    await fixture.whenStable();
+    // then
+    expect(await texts(banners)).toEqual(output.banners);
+    expect(await email.value()).toBe(output.email);
+    expect(await password.value()).toBe('');
+    expect(auth.prefillRefreshes).toBe(1);
+    await expectNoA11yViolations(root);
+  });
+
+  it.each([
+    { name: 'given an untouched prefill, then expiry clears it', input: null, output: '' },
+    {
+      name: 'given an edited prefill, then expiry leaves it',
+      input: 'outro@example.com',
+      output: 'outro@example.com',
+    },
+  ])('$name', async ({ input, output }) => {
+    // given
+    const { auth, email, fixture } = await setup({ prefill: EMAIL });
+    await fixture.whenStable();
+    if (input) await email.setValue(input);
+    // when
+    auth.prefillEmail.set(null);
+    await fixture.whenStable();
+    // then
+    expect(await email.value()).toBe(output);
+  });
+
+  it('given an insecure origin, then its notice wins over the ended session', async () => {
+    // given / when
+    const { banners } = await setup({ secure: false, ended: true });
+    // then
+    expect(await texts(banners)).toEqual([['error', 'Para entrar, use uma conexão segura.']]);
   });
 });

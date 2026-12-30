@@ -21,6 +21,8 @@ export class SspcBanner {
   readonly tone = input<BannerTone>('info');
   readonly actionLabel = input<string | undefined>(undefined);
   readonly busy = input(false, { transform: booleanAttribute });
+  // For a message that has to be read in full beside its action.
+  readonly wrap = input(false, { transform: booleanAttribute });
   readonly action = output<void>();
 
   protected readonly hasAction = computed(() => !!this.actionLabel());

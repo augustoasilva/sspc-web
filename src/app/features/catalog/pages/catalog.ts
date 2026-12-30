@@ -4,6 +4,7 @@ import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { UnsavedWork } from '@sspc/core/unsaved-work';
 import { map } from 'rxjs';
 import { AppBarSection } from './sections/app-bar-section';
+import { AuthFixturesSection } from './sections/auth-fixtures-section';
 import { BannerSection } from './sections/banner-section';
 import { ButtonSection } from './sections/button-section';
 import { DialogSection } from './sections/dialog-section';
@@ -21,6 +22,7 @@ import { TextFieldSection } from './sections/text-field-section';
   imports: [
     ReactiveFormsModule,
     AppBarSection,
+    AuthFixturesSection,
     BannerSection,
     ButtonSection,
     DialogSection,

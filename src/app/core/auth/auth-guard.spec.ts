@@ -12,7 +12,9 @@ import { useFakeDb } from '@sspc/testing/fake-db';
 import { FakeAuth } from '@sspc/testing/fakes';
 import { SSPC_DB, SspcDb } from '../db/sspc-db';
 import { Auth } from './auth';
-import { authGuard, guestGuard } from './auth-guard';
+import { authGuard, guestGuard, keepTextGuard } from './auth-guard';
+import { UnsavedWork } from '../unsaved-work';
+import { FakeUnsavedSource } from '@sspc/testing/fakes';
 
 describe('guards', () => {
   const db = useFakeDb((options) => new SspcDb(options));
@@ -138,5 +140,36 @@ describe('guards', () => {
     const result = await run(guestGuard, '/entrar');
     // then
     expect(shown(result)).toBe(output);
+  });
+
+  it.each([
+    { name: 'given no session end, then leaving is allowed', input: [false, true], output: true },
+    {
+      name: 'given a session end and saved text, then leaving is allowed',
+      input: [true, false],
+      output: true,
+    },
+    {
+      name: 'given a session end and unsaved text, then leaving is refused',
+      input: [true, true],
+      output: false,
+    },
+  ])('keepTextGuard: $name', ({ input: [ending, dirty], output }) => {
+    // given
+    auth.ending.set(ending);
+    const source = new FakeUnsavedSource();
+    source.dirty.set(dirty);
+    TestBed.runInInjectionContext(() => TestBed.inject(UnsavedWork).register(source));
+    // when
+    const result = TestBed.runInInjectionContext(() =>
+      keepTextGuard(
+        null,
+        {} as ActivatedRouteSnapshot,
+        {} as RouterStateSnapshot,
+        {} as RouterStateSnapshot,
+      ),
+    );
+    // then
+    expect(result).toBe(output);
   });
 });

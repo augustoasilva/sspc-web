@@ -4,6 +4,8 @@
 import { FormControl } from '@angular/forms';
 import { TestBed } from '@angular/core/testing';
 import { UnsavedWork } from '@sspc/core/unsaved-work';
+import { Auth } from '@sspc/core/auth/auth';
+import { FakeAuth } from '@sspc/testing/fakes';
 import { CatalogPage } from './catalog';
 
 const SECTIONS = [
@@ -19,7 +21,10 @@ const SECTIONS = [
 ];
 
 function render() {
-  TestBed.configureTestingModule({ imports: [CatalogPage] });
+  TestBed.configureTestingModule({
+    imports: [CatalogPage],
+    providers: [{ provide: Auth, useValue: new FakeAuth('unauthenticated') }],
+  });
   const fixture = TestBed.createComponent(CatalogPage);
   fixture.detectChanges();
   return { fixture, page: fixture.componentInstance, root: fixture.nativeElement as HTMLElement };

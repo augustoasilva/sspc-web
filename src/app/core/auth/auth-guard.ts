@@ -1,7 +1,8 @@
 // Route guards (contracts/auth-client.md §Functional guards). They read signals and the local
 // copy; the one request is `authGuard`'s wait for `/me` when nothing is saved.
 import { inject } from '@angular/core';
-import { CanActivateFn, Router } from '@angular/router';
+import { CanActivateFn, CanDeactivateFn, Router } from '@angular/router';
+import { UnsavedWork } from '../unsaved-work';
 import { Auth } from './auth';
 import { AuthMeta } from './auth-meta';
 import { isRouteIn, validateReturnPath } from './return-path';
@@ -28,3 +29,8 @@ export const guestGuard: CanActivateFn = async () => {
   await auth.restore();
   return auth.status() === 'authenticated' ? router.createUrlTree(['/']) : true;
 };
+
+// While the session is ending, a screen with unsaved text is not left, so that the text is not
+// dropped with it (FR-016a).
+export const keepTextGuard: CanDeactivateFn<unknown> = () =>
+  !(inject(Auth).ending() && inject(UnsavedWork).hasUnsaved());

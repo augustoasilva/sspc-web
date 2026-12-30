@@ -1,8 +1,17 @@
 // Table-driven spec for authInterceptor's header work (contracts/auth-client.md, FR-043).
-import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http';
+import {
+  HttpClient,
+  HttpErrorResponse,
+  HttpInterceptorFn,
+  provideHttpClient,
+  withInterceptors,
+} from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { throwError } from 'rxjs';
+import { FakeAuth } from '@sspc/testing/fakes';
 import { APP_BUILD_INFO } from '../app-version';
+import { Auth } from './auth';
 import { authInterceptor } from './auth-interceptor';
 
 describe('authInterceptor', () => {
@@ -13,6 +22,7 @@ describe('authInterceptor', () => {
         provideHttpClient(withInterceptors([authInterceptor])),
         provideHttpClientTesting(),
         { provide: APP_BUILD_INFO, useValue: { version: '1.2.3+rc.1' } },
+        { provide: Auth, useValue: new FakeAuth() },
       ],
     });
   });
@@ -37,5 +47,85 @@ describe('authInterceptor', () => {
     const { request } = TestBed.inject(HttpTestingController).expectOne(input);
     // then
     expect(request.headers.get('X-App-Version')).toBe(output);
+  });
+});
+
+describe('authInterceptor on 401', () => {
+  let auth: FakeAuth;
+  let redirected: boolean;
+
+  // Stands for the backend of a redirected answer, which the testing controller cannot give.
+  const redirect: HttpInterceptorFn = (request, next) =>
+    redirected
+      ? throwError(() => new HttpErrorResponse({ status: 401, redirected: true }))
+      : next(request);
+
+  beforeEach(() => {
+    auth = new FakeAuth();
+    redirected = false;
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(withInterceptors([authInterceptor, redirect])),
+        provideHttpClientTesting(),
+        { provide: APP_BUILD_INFO, useValue: { version: '1.2.3' } },
+        { provide: Auth, useValue: auth },
+      ],
+    });
+  });
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each([
+    { name: 'given /me', input: { url: '/api/v1/me', status: 401 }, output: 1 },
+    { name: 'given a protected route', input: { url: '/api/v1/sync', status: 401 }, output: 1 },
+    { name: 'given login', input: { url: '/api/v1/auth/login', status: 401 }, output: 0 },
+    { name: 'given logout', input: { url: '/api/v1/auth/logout', status: 401 }, output: 0 },
+    { name: 'given a URL outside the API', input: { url: '/assets/a', status: 401 }, output: 0 },
+    {
+      name: 'given another origin',
+      input: { url: 'https://other.example/api/v1/me', status: 401 },
+      output: 0,
+    },
+    { name: 'given another status', input: { url: '/api/v1/me', status: 403 }, output: 0 },
+    {
+      name: 'given a redirected answer',
+      input: { url: '/api/v1/me', status: 401, redirected: true },
+      output: 0,
+    },
+  ])('$name, then the session ends $output times', ({ input, output }) => {
+    // given
+    redirected = 'redirected' in input;
+    const consoles = (['log', 'info', 'warn', 'error', 'debug'] as const).map((method) =>
+      vi.spyOn(console, method),
+    );
+    let failure: unknown;
+    // when
+    TestBed.inject(HttpClient)
+      .get(input.url)
+      .subscribe({ error: (error: unknown) => (failure = error) });
+    if (!redirected) {
+      TestBed.inject(HttpTestingController)
+        .expectOne(input.url)
+        .flush(null, { status: input.status, statusText: 'x' });
+    }
+    // then
+    expect(auth.sessionEndedCalls).toEqual(Array(output).fill(1));
+    expect(failure).toBeInstanceOf(HttpErrorResponse);
+    expect((failure as HttpErrorResponse).status).toBe(input.status);
+    for (const spy of consoles) expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('given an earlier local session, then the call carries the session it was sent in', () => {
+    // given
+    TestBed.inject(HttpClient)
+      .get('/api/v1/me')
+      .subscribe({ error: () => undefined });
+    const request = TestBed.inject(HttpTestingController).expectOne('/api/v1/me');
+    // when
+    auth.generation.set(2);
+    request.flush(null, { status: 401, statusText: 'x' });
+    // then
+    expect(auth.sessionEndedCalls).toEqual([1]);
   });
 });

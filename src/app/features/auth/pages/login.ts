@@ -5,6 +5,7 @@ import {
   DestroyRef,
   ElementRef,
   computed,
+  effect,
   inject,
   signal,
   viewChild,
@@ -16,6 +17,7 @@ import {
   LucideArrowRight,
   LucideCircleX,
   LucideClock,
+  LucideInfo,
   LucideLock,
   LucideTriangleAlert,
   LucideUtensils,
@@ -28,10 +30,14 @@ import { SspcButton } from '@sspc/ui/button/button';
 import { SspcFormError } from '@sspc/ui/form-error/form-error';
 import { SspcTextField } from '@sspc/ui/text-field/text-field';
 
-type Failure = Exclude<SignInResult['outcome'], 'ok' | 'ignored'>;
+type Failure = Exclude<SignInResult['outcome'], 'ok' | 'ignored'> | 'session-ended';
 
 // Copy of research R-01. It names no status code, threshold or limiter (FR-005).
 const BANNERS: Record<Failure, { tone: 'info' | 'error'; text: string }> = {
+  'session-ended': {
+    tone: 'info',
+    text: 'Sua sessão terminou. Entre de novo; o que você escreveu foi mantido.',
+  },
   'invalid-credentials': { tone: 'error', text: 'E-mail ou senha incorretos.' },
   offline: { tone: 'info', text: 'Sem conexão. Para entrar é preciso estar online.' },
   insecure: { tone: 'error', text: 'Para entrar, use uma conexão segura.' },
@@ -66,6 +72,7 @@ function passwordProblem(value: string): string {
     LucideArrowRight,
     LucideCircleX,
     LucideClock,
+    LucideInfo,
     LucideLock,
     LucideTriangleAlert,
     LucideUtensils,
@@ -93,9 +100,7 @@ export class LoginPage {
   protected readonly busy = signal(false);
   protected readonly keyboardInset = signal(0);
   // At most one banner. An insecure origin says so before anything is typed (FR-042).
-  private readonly failure = signal<Failure | null>(
-    inject(SecureContext).secure ? null : 'insecure',
-  );
+  private readonly failure = signal<Failure | null>(null);
   // Seconds left of a server-given wait; submit is disabled until it is zero.
   protected readonly waitSeconds = signal(0);
   private countdown: ReturnType<typeof setInterval> | undefined;
@@ -122,6 +127,21 @@ export class LoginPage {
       clearInterval(this.countdown);
     });
     this.followKeyboard(destroyRef);
+    this.explainArrival();
+  }
+
+  // Says why the person is here, and fills the address of an ended session while it may be
+  // kept: a field the person has not edited follows it, so it empties at expiry (FR-019).
+  private explainArrival(): void {
+    const ended = this.auth.takeSessionEnded();
+    if (!inject(SecureContext).secure) this.failure.set('insecure');
+    else if (ended) this.failure.set('session-ended');
+    void this.auth.refreshPrefill();
+    const { email } = this.form.controls;
+    effect(() => {
+      const prefill = this.auth.prefillEmail() ?? '';
+      if (!email.dirty) email.setValue(prefill);
+    });
   }
 
   protected async submit(): Promise<void> {

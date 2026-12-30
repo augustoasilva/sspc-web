@@ -167,6 +167,14 @@ export class FakeAuth {
   readonly identityChecks: number[] = [];
   identityConfirms = false;
   confirmStarts = 0;
+  readonly prefillEmail = signal<string | null>(null);
+  readonly saveBlocked = signal(false);
+  readonly ending = signal(false);
+  readonly generation = signal(1);
+  sessionExpired = false;
+  readonly sessionEndedCalls: number[] = [];
+  retryCalls = 0;
+  prefillRefreshes = 0;
 
   constructor(status: AuthStatus = 'authenticated') {
     this.status = signal(status);
@@ -184,6 +192,26 @@ export class FakeAuth {
 
   startConfirming(): void {
     this.confirmStarts += 1;
+  }
+
+  sessionEnded(generation: number): Promise<void> {
+    this.sessionEndedCalls.push(generation);
+    return Promise.resolve();
+  }
+
+  retrySessionEnd(): void {
+    this.retryCalls += 1;
+  }
+
+  takeSessionEnded(): boolean {
+    const ended = this.sessionExpired;
+    this.sessionExpired = false;
+    return ended;
+  }
+
+  refreshPrefill(): Promise<void> {
+    this.prefillRefreshes += 1;
+    return Promise.resolve();
   }
 
   signIn(email: string, password: string, onLoginSettled?: () => void): Promise<SignInResult> {

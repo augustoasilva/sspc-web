@@ -199,6 +199,15 @@ FR-016a defines a pause as the first of: three seconds with no keystroke in the 
 
 Rejected: acting immediately and restoring afterwards (the clarified answer is to wait); a fixed timer unrelated to the field (it would cut a sentence in half).
 
+### Implementation notes (tasks Phase 5, 2026-12-30)
+
+- A session end waits for the typing pause and the save, removes the identity, then checks the gate once more before it navigates, so that text typed while the records were written is saved too.
+- "Block navigation" also covers the person's own navigation: `keepTextGuard` (`canDeactivate` on every private route) refuses to leave a screen while a session is ending and a field is unsaved. Without it a tab tap would destroy the field and the retry would succeed over lost text.
+- The save-blocked message did not fit the one-line banner with an action (001 ui contract), so `SspcBanner` gained `wrap`, off by default. No Stitch screen draws this banner; it is the existing `info` banner with the data-model copy.
+- The "session ended" banner is kept in memory and shown once. After the app is closed and reopened within 24 hours the email is still filled, with no banner.
+- The fixtures are on `/_ds`, above the component sections. `tools/catalog-fixtures.test.mjs` proves that only the catalogue imports them and only the `SSPC_CATALOG` branch imports the catalogue; the production build holds none of them.
+- Quickstart 2.7 and 5.4 passed in headless Chromium against the development server and a throwaway API (sessions revoked with `user revoke-sessions`); 4.5 passed there on the production build with the service worker. Every character of both test fields came back after signing in again. Not checked: the iPhone.
+
 ## R-07 Forced update on `426` (Decision, Verified against the API)
 
 - The API gates **only `/sync`** with a version check; sign-in, sign-out, `/me` and health are not gated (sync contract, "Version gate"). It answers `426 {"error":"update_required","minVersion":"X.Y.Z"}` with `no-store` for a lower, missing or **unreadable** `X-App-Version`. Unreadable means anything other than `^[0-9]+\.[0-9]+\.[0-9]+$` (no `v`, no pre-release, no build suffix).
