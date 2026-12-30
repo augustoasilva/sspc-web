@@ -56,16 +56,48 @@ Same structure. Page `#1C211A`, card `#21271F`, inputs `#171B15`, text `#F4EDE3`
 | Field with error (ring `error` 1.5 px, error icon, label in `error`, message `label-sm` in `error`, e.g. "Informe o nome do local") | Yes (board) | `SspcTextField` `invalid` plus `SspcFormError` |
 | Password hidden / shown (icon swap) | Yes | reveal control in `SspcTextField` |
 | Submit busy (button disabled at 80 %, status line) | Partly (status line in the mock) | `SspcButton` `loading` plus `aria-busy`; no status strip |
-| Wrong credentials, no connection, server problem, too many attempts, session ended (banners on the sign-in screen) | **No** | `SspcBanner` (`error` and `info` tones) with the proposed copy below; gate G-1a |
-| About "Sair da conta" row | **No** (About omits it; spec 001 amendment) | gate G-1b |
-| Sign-out dialog | **No** | `SspcDialog`, gate G-1c |
+| Wrong credentials, no connection, server problem, too many attempts, session ended (banners on the sign-in screen) | Yes, since 2026-12-30 (error states screens) | `SspcBanner` (`error` and `info` tones); gate G-1a resolved, see "Gate screens" |
+| About "Sair da conta" row | Yes: the action was already on both About screens; the identity rows were added 2026-12-30 | gate G-1b resolved |
+| Sign-out dialog | Yes, since 2026-12-30 | `SspcDialog`; gate G-1c resolved |
 | Forced-update banner and its failure state | **No** | `SspcBanner`, gate G-1d settled: existing banner design with this copy (owner's approval, 2026-11-22) |
 
 ### Banner and dialog components (existing, from feature 001)
 
 `SspcBanner`: tones `info` and `error`, one optional action, `busy`, `role="status"`, no close control, radius 20, padding 16. `SspcDialog`: `role="alertdialog"`, primary action above secondary, initial focus on the secondary action, Escape and scrim act as secondary, focus returns to the opener, radius 28, padding 20, heading `headline-md`. Both meet the needs of this feature without change; the sign-out dialog's initial focus on "Cancelar" (FR-024) is exactly the existing behaviour.
 
-### Proposed copy for the states with no design (owner to approve; nothing written to Stitch)
+### Gate screens (task T005, 2026-12-30, Verified)
+
+The agent wrote to Stitch in five calls, each approved by the owner, then read the results (screenshots). Ids are under `projects/14078586146997056175/screens/`. The new screens can be read by id but `list_screens` and the project canvas do not include them.
+
+| Gate | Screen | Light | Dark |
+|------|--------|-------|------|
+| G-1a | "Entrar no SSPC Studio (Erros)" | `3b68343f27f048158dc5c013b425a038` | `77376ad489ab47a2b47ec2401b064cf0` |
+| G-1b | "Sobre - SSPC Studio" (edited copy) | `847b4d9700384c0aa2465c3f233efbe0` | `2e86b79f04584f238399fccdc3b49396` |
+| G-1c | "Confirmação de Saída (Mobile)" | `aeb49c27f7b541f6b5d839cec9f6b0e7` | `fad2f9012b094fccafca65dbbbb57ac8` |
+
+The pre-edit About screens (`67004c01a58e4d5395368b7d5169140d`, `506594cad8004e9b979333c240625c64`) still exist and are what the canvas shows.
+
+**G-1a, sign-in states** (a state board, not a page layout; the page layout stays the one of the login screens above):
+
+- Field error: error ring and error-colour label on the input, then an error icon and the message below. Messages "Informe seu e-mail." and "Informe sua senha.".
+- Busy: the button at 80 % opacity, a leading spinner, "Entrar no Studio", no trailing arrow.
+- Banners: radius 20, padding 16, a leading line icon, no close control and no action. Each goes above the form card. `SspcBanner` takes the icon through its `[icon]` slot.
+
+| Banner | Tone | Icon (Lucide) |
+|--------|------|---------------|
+| Wrong credentials | `error` | circle with a cross |
+| No connection | `info` | wifi off |
+| Server unreachable or failing | `error` | warning triangle |
+| Too many attempts | `error` | clock |
+| Session ended | `info` | circle with an "i" |
+
+**G-1b, About**: the information card starts with "Conta" (user icon) and "E-mail" (mail icon), values right-aligned, same row style and dividers as the other rows. "Sair da conta" (log-out icon) sits below the card, centred: a borderless text button in light, a full-width outlined pill in dark. That light and dark difference was in Stitch before this edit and is to be settled against `DESIGN.md` in T044. The other rows are unchanged and are not part of this feature.
+
+**G-1c, sign-out dialog**: over the dimmed About screen; heading "Sair mesmo assim?", the body below, primary "Sair mesmo assim" above secondary "Cancelar", which shows the old-gold focus ring; no close control. This is the existing `SspcDialog`.
+
+**Copy**: the screens carry the proposed copy below without change, so it is final for the states they show. The messages that are on no screen (malformed email, oversized input, insecure sign-in, draft save, offline and failed sign-out, forced update) keep the proposed copy. "N segundos" is drawn with N = 30.
+
+### Proposed copy for the states with no design (approved for the gate screens on 2026-12-30)
 
 | Where | Text (pt-BR) |
 |-------|--------------|
@@ -189,6 +221,6 @@ Table-driven suites: `Auth` (restore with cache, restore without cache and onlin
 
 ## Open items for the owner
 
-1. Stitch gate G-1: G-1a, G-1b and G-1c are decided (the agent creates or edits the screens in Stitch, asking before each call; task T005); G-1d is settled without a Stitch write. The proposed copy in R-01 is the starting text.
+1. Stitch gate G-1: the screens of G-1a, G-1b and G-1c exist since 2026-12-30 (task T005, R-01 "Gate screens"); G-1d is settled without a Stitch write. The owner's review of the screens is still to be confirmed before T030, T037, T044 and T051.
 2. Request to `sspc-api`: add `too_many_attempts` and `source_unavailable` to the `Error.error` enum in `api/openapi.yaml` (R-03). The client decides by HTTP status regardless of when the enum is updated.
 3. Decide whether CI should regenerate the API types and fail on drift. That check requires the workflow to check out `sspc-api` at `../sspc-api` (R-03).

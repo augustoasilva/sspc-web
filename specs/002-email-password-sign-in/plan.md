@@ -64,7 +64,7 @@ These are the points where reading the API contract, the code and Stitch changed
 | III. Modern Angular | Pass | Standalone, zoneless, OnPush, signals; `Auth` state in `signal()`/`computed()`; functional interceptor and guards; typed reactive forms; lazy `/entrar`; class and file names without suffixes (D-06) |
 | IV. Structure and Boundaries | Pass | `core/auth`, `core/db`, `core/api`; `features/auth/pages`; `ui` gets two components that import only Angular, CDK, Lucide and tokens (`@angular/forms` for the value accessor is Angular). The login page imports `ui` and `core` by alias, never another feature; About (a different feature) reaches `Auth` through `core`, not through `features/auth` |
 | V. Design System with the Screens | Pass, gated | `SspcTextField` and `SspcFormError` ship with README, harness, table tests, axe and catalogue entry before the page uses them ([contracts/ui-components.md](contracts/ui-components.md)); `SspcBanner`, `SspcDialog`, `SspcButton` are reused |
-| VI. Design Source | **Gate G-1: decided, screens pending** | Login screens read and recorded (R-01). Three states have **no Stitch screen** yet and must exist before their UI is built: login errors, About with "Sair da conta" and the sign-out confirmation; the owner decided on 2026-11-22 that the agent creates or edits them, with approval of each Stitch call (task T005). The forced-update banner reuses the existing banner design by the owner's approval. See "Design gates" |
+| VI. Design Source | **Gate G-1: screens created, review pending** | Login screens read and recorded (R-01). The screens for login errors, About with "Sair da conta" and the sign-out confirmation were created or edited on 2026-12-30, with the owner's approval of each Stitch call (task T005). The forced-update banner reuses the existing banner design by the owner's approval. See "Design gates" |
 | VII. Test Discipline | Pass | Every test table-driven, harness-driven for `ui` and the login page, fakes through TestBed, `HttpTestingController`, `fake-indexeddb`, fake timers; axe on both new components |
 | VIII. Dependencies | Pass, justified | Dexie (allowed), openapi-typescript and fake-indexeddb (dev only, named in the constitution). Not added: any form, state or HTTP library |
 | IX. Quality Gates | Pass | `api:types` output is committed; whether CI regenerates it and fails on a diff is an open decision for the owner (research Open item 3, task T006); lint, stylelint, tokens, tests, budget, audit as before; the policy script is extended to this feature's record (R-12) |
@@ -83,7 +83,7 @@ These are the points where reading the API contract, the code and Stitch changed
 | Forced update | Cover redirected and out-of-origin responses, repeated 426s, post-reload refusal, offline retry, every typing pause and missing or failed save routines. Verify each character stays intact across a blocked transition and successful retry. |
 | Privacy | Run SC-004, review the R-01 copy, check local-only assets, check diagnostics and run the Quickstart §7 text policy. |
 
-**Post-design re-check (after Phase 1)**: no new violation. Complexity Tracking below is empty. Gate G-1 stays open until the three Stitch screens exist (task T005); it blocks the tasks that build those states (T030, T037, T044, T051), not the rest.
+**Post-design re-check (after Phase 1)**: no new violation. Complexity Tracking below is empty. The three Stitch screens of gate G-1 exist (task T005); the owner reviews them before the tasks that build those states (T030, T037, T044, T051) start.
 
 ## Design gates (Principle VI)
 
@@ -94,7 +94,7 @@ These are the points where reading the API contract, the code and Stitch changed
 | G-1c | Sign-out confirmation dialog (and the unsynced warning copy) | the dialog (US4 scenario 2) | **Decided 2026-11-22**: the agent creates "Confirmação de Saída (Mobile)" light and dark, modelled on "Confirmação de Atualização", with the owner's approval of each call |
 | G-1d | Forced-update banner and its failure state | US5 scenarios 1 and 5 | **Decided 2026-11-22**: the owner accepts the existing "Nova versão disponível" banner pattern with the R-01 copy; no Stitch write |
 
-The login page itself (layout, fields, button, ornaments, both themes) is fully designed and is not blocked. Proposed copy for the missing states is in [research.md](research.md) R-01 for the owner's approval; nothing has been written to Stitch.
+The login page itself (layout, fields, button, ornaments, both themes) is fully designed and is not blocked. The table above is the state at planning time. The screens of G-1a to G-1c were written to Stitch on 2026-12-30; their ids, layout and copy are in [research.md](research.md) R-01, "Gate screens".
 
 ## Project Structure
 
@@ -167,7 +167,7 @@ scripts/policy/
 
 **Phase 1 (design)**: done: [data-model.md](data-model.md), [contracts/](contracts/), [quickstart.md](quickstart.md), [validation.md](validation.md).
 
-**Next**: `tasks.md` is written. Resolve gate G-1 with the owner (T005) before the tasks that build the four missing states start; the other tasks are unblocked.
+**Next**: `tasks.md` is written. Gate G-1 is resolved (T005); the owner reviews the screens before the tasks that build those states start.
 
 ## Known limits of this feature's verification
 
