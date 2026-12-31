@@ -24,6 +24,7 @@ const LOGOUT = '/api/v1/auth/logout';
 const ME = '/api/v1/me';
 const first = { id: 'u1', name: 'Nome da pessoa', email: 'nome@example.com' };
 const second = { id: 'u2', name: 'Outra pessoa', email: 'outra@example.com' };
+const third = { id: 'u3', name: 'Terceira pessoa', email: 'terceira@example.com' };
 
 declare function setImmediate(callback: () => void): void;
 const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -117,9 +118,17 @@ describe('Auth when another account answers for the cookie', () => {
   }
 
   it.each([
-    { name: 'given someone typing, then nothing changes hands before the pause', input: 'resolve' },
-    { name: 'given a save that fails, then nothing changes hands', input: 'reject' },
-  ] as const)('$name', async ({ input }) => {
+    {
+      name: 'given someone typing, when another account answers, then nothing changes hands before the pause',
+      input: 'resolve',
+      output: second,
+    },
+    {
+      name: 'given a save that fails, when another account answers, then nothing changes hands',
+      input: 'reject',
+      output: second,
+    },
+  ] as const)('$name', async ({ input, output }) => {
     // given
     const app = await signedIn();
     const { source, owners } = draft(app, input);
@@ -137,26 +146,32 @@ describe('Auth when another account answers for the cookie', () => {
     await pauses();
     // then
     expect(owners).toEqual([first.id]);
-    expect(app.auth.user()).toEqual(second);
-    expect(await saved('user')).toEqual(second);
+    expect(app.auth.user()).toEqual(output);
+    expect(await saved('user')).toEqual(output);
     expect(app.auth.saveBlocked()).toBe(false);
   });
 
-  it.each([{ name: 'given each account returns in turn, then every text is saved under its writer' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given two accounts, when each returns in turn, then every text is saved under its writer',
+      input: [second, first],
+      output: [first.id, second.id],
+    },
+  ])('$name', async ({ input, output }) => {
     // given
     const app = await signedIn();
     const { source, owners } = draft(app, 'resolve');
-    await confirmAs(app, second);
+    await confirmAs(app, input[0]);
     await pauses();
     source.dirty.set(true);
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(Date.now() + 60_000);
     // when
-    await confirmAs(app, first);
+    await confirmAs(app, input[1]);
     await pauses();
     // then
-    expect(owners).toEqual([first.id, second.id]);
-    expect(app.auth.user()).toEqual(first);
+    expect(owners).toEqual(output);
+    expect(app.auth.user()).toEqual(input[1]);
   });
 });
 
@@ -170,17 +185,17 @@ describe('Auth when a background check signs a guest in', () => {
 
   it.each([
     {
-      name: 'given sign-in is showing, then the guest leaves it for home',
+      name: 'given sign-in is showing, when me answers, then the guest leaves it for home',
       input: { url: '/entrar', returnTo: null },
       output: '/',
     },
     {
-      name: 'given a screen was asked for, then the guest goes there',
+      name: 'given a screen was asked for, when me answers, then the guest goes there',
       input: { url: '/entrar', returnTo: '/sobre' },
       output: '/sobre',
     },
     {
-      name: 'given an unsafe saved destination, then the guest goes home',
+      name: 'given an unsafe saved destination, when me answers, then the guest goes home',
       input: { url: '/entrar', returnTo: '//evil.example' },
       output: '/',
     },
@@ -198,9 +213,15 @@ describe('Auth when a background check signs a guest in', () => {
     expect(await saved('returnTo')).toBeUndefined();
   });
 
-  it.each([{ name: 'given a sign-in submitted after the check left, then the check changes nothing' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given a check already sent, when a sign-in is submitted before it answers, then the check changes nothing',
+      input: '/entrar',
+      output: { user: null, url: '/entrar' },
+    },
+  ])('$name', async ({ input, output }) => {
     // given
-    const app = await guest('/entrar');
+    const app = await guest(input);
     void app.auth.confirm();
     await settle();
     const late = app.http.expectOne(ME);
@@ -210,17 +231,17 @@ describe('Auth when a background check signs a guest in', () => {
     late.flush(first);
     await settle();
     // then
-    expect(app.auth.user()).toBeNull();
-    expect(app.router.url).toBe('/entrar');
+    expect(app.auth.user()).toBe(output.user);
+    expect(app.router.url).toBe(output.url);
   });
 });
 
 describe('Auth identity requests', () => {
   it.each([
-    { name: 'given sign-in', input: LOGIN },
-    { name: 'given sign-out', input: LOGOUT },
-    { name: 'given the identity', input: ME },
-  ])('$name, then a redirect is refused', async ({ input }) => {
+    { name: 'given sign-in', input: LOGIN, output: 'error' },
+    { name: 'given sign-out', input: LOGOUT, output: 'error' },
+    { name: 'given the identity', input: ME, output: 'error' },
+  ])('$name, when it is requested, then a redirect is refused', async ({ input, output }) => {
     // given
     const app = await signedIn();
     // when
@@ -229,15 +250,31 @@ describe('Auth identity requests', () => {
     else void app.auth.confirm();
     await pauses();
     // then
-    expect(app.http.expectOne(input).request.redirect).toBe('error');
+    expect(app.http.expectOne(input).request.redirect).toBe(output);
   });
 
   it.each([
-    { name: 'given login answers 200', input: { login: 200, me: null } },
-    { name: 'given login answers 202', input: { login: 202, me: null } },
-    { name: 'given me answers 203', input: { login: 204, me: 203 } },
-    { name: 'given me answers 206', input: { login: 204, me: 206 } },
-  ])('$name, then no identity is established', async ({ input }) => {
+    {
+      name: 'given login answers 200',
+      input: { login: 200, me: null },
+      output: { outcome: 'unavailable' },
+    },
+    {
+      name: 'given login answers 202',
+      input: { login: 202, me: null },
+      output: { outcome: 'unavailable' },
+    },
+    {
+      name: 'given me answers 203',
+      input: { login: 204, me: 203 },
+      output: { outcome: 'unavailable' },
+    },
+    {
+      name: 'given me answers 206',
+      input: { login: 204, me: 206 },
+      output: { outcome: 'unavailable' },
+    },
+  ])('$name, when signing in, then no identity is established', async ({ input, output }) => {
     // given
     const app = launch();
     await app.auth.restore();
@@ -248,7 +285,7 @@ describe('Auth identity requests', () => {
     await settle();
     if (input.me) app.http.expectOne(ME).flush(first, { status: input.me, statusText: 'x' });
     // then
-    expect(await result).toEqual({ outcome: 'unavailable' });
+    expect(await result).toEqual(output);
     expect(app.auth.status()).toBe('unauthenticated');
     expect(await saved('user')).toBeUndefined();
   });
@@ -267,94 +304,297 @@ describe('Auth when records cannot be deleted', () => {
   }
 
   it.each([
-    { name: 'given a sign-out', input: 'sign-out' },
-    { name: 'given an ended session', input: 'session-end' },
-  ])('$name, then an offline reopening shows nobody', async ({ input }) => {
-    // given
-    await db().outbox.add({ id: '1', ownerId: first.id });
-    const app = await signedIn();
-    const refused = refuseDeletes();
-    // when
-    if (input === 'sign-out') await signOut(app);
-    else {
-      void app.auth.sessionEnded();
-      await pauses();
-    }
-    connectivity.setOnline(false);
-    const reopened = launch();
-    await reopened.auth.restore();
-    // then
-    expect(app.auth.status()).toBe('unauthenticated');
-    expect(reopened.auth.status()).toBe('unauthenticated');
-    expect(reopened.auth.user()).toBeNull();
-    expect(await reopened.meta.readUser()).toBeNull();
-    // when
-    refused.mockRestore();
-    await reopened.auth.refreshPrefill();
-    // then
-    expect(await saved('user')).toBeUndefined();
-    expect(localStorage.length).toBe(0);
-    expect(await db().outbox.count()).toBe(1);
-  });
+    { name: 'given a sign-out', input: 'sign-out', output: 'unauthenticated' },
+    { name: 'given an ended session', input: 'session-end', output: 'unauthenticated' },
+  ])(
+    '$name, when records cannot be deleted, then an offline reopening shows nobody',
+    async ({ input, output }) => {
+      // given
+      await db().outbox.add({ id: '1', ownerId: first.id });
+      const app = await signedIn();
+      const refused = refuseDeletes();
+      // when
+      if (input === 'sign-out') await signOut(app);
+      else {
+        void app.auth.sessionEnded();
+        await pauses();
+      }
+      connectivity.setOnline(false);
+      const reopened = launch();
+      await reopened.auth.restore();
+      // then
+      expect(app.auth.status()).toBe(output);
+      expect(reopened.auth.status()).toBe(output);
+      expect(reopened.auth.user()).toBeNull();
+      expect(await reopened.meta.readUser()).toBeNull();
+      // when
+      refused.mockRestore();
+      await reopened.auth.refreshPrefill();
+      // then
+      expect(await saved('user')).toBeUndefined();
+      expect(localStorage.length).toBe(0);
+      expect(await db().outbox.count()).toBe(1);
+    },
+  );
 
-  it.each([{ name: 'given the prefill and path stay behind a sign-out, then neither comes back' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given a prefill and path that cannot be deleted, when signing out, then neither comes back',
+      input: '/sobre',
+      output: null,
+    },
+  ])('$name', async ({ input, output }) => {
     // given
     const app = await signedIn();
     await app.meta.saveLastEmail(first.email);
-    await app.meta.saveReturnTo('/sobre', first.id);
+    await app.meta.saveReturnTo(input, first.id);
     refuseDeletes();
     // when
     await signOut(app);
     // then
-    expect(await app.meta.readLastEmail()).toBeNull();
-    expect(await app.meta.readReturnTo(first.id)).toBeNull();
-    expect(await app.meta.nextExpiry()).toBeNull();
-    expect(app.auth.prefillEmail()).toBeNull();
+    expect(await app.meta.readLastEmail()).toBe(output);
+    expect(await app.meta.readReturnTo(first.id)).toBe(output);
+    expect(await app.meta.nextExpiry()).toBe(output);
+    expect(app.auth.prefillEmail()).toBe(output);
   });
 
-  it.each([{ name: 'given the same person signs in again, then the new identity is not held back' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given a removal that failed, when the same person signs in again, then the new identity is not held back',
+      input: first,
+      output: first,
+    },
+  ])('$name', async ({ input, output }) => {
     // given
     const app = await signedIn();
     refuseDeletes();
     await app.meta.removeUser();
     // when
-    await app.meta.saveUser(first);
+    await app.meta.saveUser(input);
     // then
-    expect(await app.meta.readUser()).toEqual(first);
+    expect(await app.meta.readUser()).toEqual(output);
   });
 });
 
 describe('Auth recheck and start-up', () => {
   it.each([
-    { name: 'given another view signed out', input: 'signed-out' },
-    { name: 'given the 24 hours passed while suspended', input: 'expired' },
-  ])('$name, then a guest keeps nothing of the ended session', async ({ input }) => {
-    // given
-    const app = await signedIn();
-    void app.auth.sessionEnded();
-    await pauses();
-    expect(app.auth.prefillEmail()).toBe(first.email);
-    if (input === 'signed-out') await db().meta.clear();
-    else {
-      vi.useFakeTimers({ toFake: ['Date'] });
-      vi.setSystemTime(Date.now() + PREFILL_TTL_MS);
-    }
-    // when
-    const safe = await app.auth.recheck();
-    // then
-    expect(safe).toBe(true);
-    expect(app.auth.prefillEmail()).toBeNull();
-    expect(app.auth.takeSessionEnded()).toBe(false);
-  });
+    { name: 'given another view signed out', input: 'signed-out', output: true },
+    { name: 'given the 24 hours passed while suspended', input: 'expired', output: true },
+  ])(
+    '$name, when the page is rechecked, then a guest keeps nothing of the ended session',
+    async ({ input, output }) => {
+      // given
+      const app = await signedIn();
+      void app.auth.sessionEnded();
+      await pauses();
+      expect(app.auth.prefillEmail()).toBe(first.email);
+      if (input === 'signed-out') await db().meta.clear();
+      else {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(Date.now() + PREFILL_TTL_MS);
+      }
+      // when
+      const safe = await app.auth.recheck();
+      // then
+      expect(safe).toBe(output);
+      expect(app.auth.prefillEmail()).toBeNull();
+      expect(app.auth.takeSessionEnded()).toBe(false);
+    },
+  );
 
-  it.each([{ name: 'given slow prefill reads, then a saved person is signed in without them' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given slow prefill reads, when a saved person opens the app, then they are signed in without waiting',
+      input: first,
+      output: 'authenticated',
+    },
+  ])('$name', async ({ input, output }) => {
     // given
-    await db().meta.put({ key: 'user', value: first });
+    await db().meta.put({ key: 'user', value: input });
     const app = launch();
     vi.spyOn(app.meta, 'expireStale').mockReturnValue(new Promise<void>(() => undefined));
     // when
     await app.auth.restore();
     // then
-    expect(app.auth.status()).toBe('authenticated');
+    expect(app.auth.status()).toBe(output);
+  });
+});
+
+// A field whose save records who was signed in when it ran.
+function ownedDraft(app: ReturnType<typeof launch>, result: 'resolve' | 'reject') {
+  const source = new FakeUnsavedSource(result);
+  const flush = source.flush!;
+  const owners: (string | undefined)[] = [];
+  source.dirty.set(false);
+  TestBed.runInInjectionContext(() =>
+    app.work.register({
+      dirty: source.dirty,
+      flush: async () => {
+        await flush();
+        owners.push(app.auth.user()?.id);
+      },
+    }),
+  );
+  return { source, owners };
+}
+
+describe('Auth when text is typed during a sign-out', () => {
+  it.each([
+    {
+      name: 'given a delayed logout, when text typed meanwhile can be saved, then it is saved and sign-in shows',
+      input: 'resolve' as const,
+      output: { blocked: false },
+    },
+    {
+      name: 'given a delayed logout, when the final save fails, then the text waits for a retry without a second logout',
+      input: 'reject' as const,
+      output: { blocked: true },
+    },
+  ])('$name', async ({ input, output }) => {
+    // given
+    const app = await signedIn();
+    const { source, owners } = ownedDraft(app, input);
+    const outcome = app.auth.signOut();
+    await pauses();
+    const logout = app.http.expectOne(LOGOUT);
+    source.dirty.set(true);
+    // when
+    logout.flush(null, { status: 204, statusText: 'x' });
+    await pauses();
+    // then
+    expect(await saved('user')).toBeUndefined();
+    expect(await saved('lastEmail')).toBeUndefined();
+    expect(app.auth.saveBlocked()).toBe(output.blocked);
+    if (output.blocked) {
+      expect(app.auth.ending()).toBe(true);
+      expect(app.auth.user()).toEqual(first);
+      expect(app.router.url).toBe('/sobre');
+      expect(source.dirty()).toBe(true);
+      // when
+      source.flushResult = 'resolve';
+      app.auth.retrySessionEnd();
+      await pauses();
+      app.http.expectNone(LOGOUT);
+    }
+    expect(await outcome).toBe('signed-out');
+    expect(owners).toEqual([first.id]);
+    expect(app.router.url).toBe('/entrar');
+    expect(app.auth.user()).toBeNull();
+    expect(app.auth.saveBlocked()).toBe(false);
+    expect(app.auth.ending()).toBe(false);
+  });
+});
+
+describe('Auth when another view changes things while a transition waits', () => {
+  it.each([
+    {
+      name: 'given a switch waiting, when another view signs out, then nothing is written back',
+      input: { start: 'switch', meanwhile: null, broadcast: true },
+      output: { user: null as typeof first | null, url: '/entrar' },
+    },
+    {
+      name: 'given a switch waiting, when a newer account is saved, then that account is shown',
+      input: { start: 'switch', meanwhile: third, broadcast: false },
+      output: { user: third, url: '/sobre' },
+    },
+    {
+      name: 'given a switch waiting, when a sign-out and a new sign-in happen elsewhere, then the old answer is dropped',
+      input: { start: 'switch', meanwhile: first, broadcast: true },
+      output: { user: first, url: '/sobre' },
+    },
+    {
+      name: 'given a leave for another account waiting, when another view signs out, then sign-in shows',
+      input: { start: 'leave', meanwhile: null, broadcast: true },
+      output: { user: null, url: '/entrar' },
+    },
+    {
+      name: 'given a leave for another account waiting, when a newer account is saved, then that account is shown',
+      input: { start: 'leave', meanwhile: third, broadcast: false },
+      output: { user: third, url: '/sobre' },
+    },
+  ])('$name', async ({ input, output }) => {
+    // given
+    const app = await signedIn();
+    const { source, owners } = ownedDraft(app, 'reject');
+    source.dirty.set(true);
+    if (input.start === 'switch') await confirmAs(app, second);
+    else {
+      await db().meta.put({ key: 'user', value: second });
+      void app.auth.recheck();
+    }
+    await pauses();
+    expect(app.auth.saveBlocked()).toBe(true);
+    // when
+    if (input.meanwhile) await db().meta.put({ key: 'user', value: input.meanwhile });
+    else await db().meta.delete('user');
+    if (input.broadcast) app.auth.noteSignOutElsewhere();
+    source.flushResult = 'resolve';
+    app.auth.retrySessionEnd();
+    await pauses();
+    // then
+    expect(owners).toEqual([first.id]);
+    expect(app.auth.user()).toEqual(output.user);
+    expect(await saved('user')).toEqual(output.user ?? undefined);
+    expect(app.router.url).toBe(output.url);
+  });
+});
+
+describe('Auth when the app opens on sign-in with nothing saved', () => {
+  it.each([
+    {
+      name: 'given a good cookie, when the screen shows, then the person leaves sign-in',
+      input: { online: true, status: 200 },
+      output: { requests: 1, url: '/', status: 'authenticated' },
+    },
+    {
+      name: 'given no session, when the screen shows, then sign-in stays',
+      input: { online: true, status: 401 },
+      output: { requests: 1, url: '/entrar', status: 'unauthenticated' },
+    },
+    {
+      name: 'given no network, when the screen shows, then nothing is asked',
+      input: { online: false, status: 200 },
+      output: { requests: 0, url: '/entrar', status: 'unauthenticated' },
+    },
+  ])('$name', async ({ input, output }) => {
+    // given
+    connectivity.setOnline(input.online);
+    const app = launch();
+    await app.auth.restore();
+    await app.router.navigateByUrl('/entrar');
+    // when
+    app.auth.startConfirming();
+    await settle();
+    const requests = app.http.match(ME);
+    for (const request of requests) {
+      request.flush(input.status === 200 ? first : null, { status: input.status, statusText: 'x' });
+    }
+    await settle();
+    // then
+    expect(requests).toHaveLength(output.requests);
+    expect(app.router.url).toBe(output.url);
+    expect(app.auth.status()).toBe(output.status);
+  });
+});
+
+describe('Auth with a saved identity that names no account', () => {
+  it.each([
+    {
+      name: 'given an empty stored id offline, when the app opens, then nobody is shown and no owner is set',
+      input: { ...first, id: '' },
+      output: { status: 'unauthenticated', owners: [] as string[] },
+    },
+  ])('$name', async ({ input, output }) => {
+    // given
+    connectivity.setOnline(false);
+    await db().meta.put({ key: 'user', value: input });
+    const app = launch();
+    const owner = vi.spyOn(app.work, 'setOwner');
+    // when
+    await app.auth.restore();
+    // then
+    expect(app.auth.status()).toBe(output.status);
+    expect(app.auth.user()).toBeNull();
+    expect(owner.mock.calls.map(([id]) => id)).toEqual(output.owners);
   });
 });

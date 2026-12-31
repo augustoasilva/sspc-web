@@ -57,53 +57,96 @@ describe('SspcBanner', () => {
     expect(host.actions).toBe(output.emits);
   });
 
-  it.each([{ name: 'given busy with an action, then the action shows the loading state and is disabled' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given busy with an action, when it renders, then the action is loading and disabled',
+      input: { busy: true },
+      output: { busy: true, disabled: true },
+    },
+  ])('$name', async ({ input, output }) => {
     // given
-    const { fixture, banner } = await setup({ busy: true });
+    const { fixture, banner } = await setup(input);
     // when
     fixture.detectChanges();
     // then
-    expect(await banner.actionIsBusy()).toBe(true);
-    expect(await banner.actionIsDisabled()).toBe(true);
+    expect(await banner.actionIsBusy()).toBe(output.busy);
+    expect(await banner.actionIsDisabled()).toBe(output.disabled);
   });
 
-  it.each([{ name: 'given busy with no action, then it shows a spinner and reports busy' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given busy with no action, when it renders, then it shows a spinner and reports busy',
+      input: { actionLabel: undefined, busy: true },
+      output: true,
+    },
+  ])('$name', async ({ input, output }) => {
     // given
-    const { fixture, banner } = await setup({ actionLabel: undefined, busy: true });
+    const { fixture, banner } = await setup(input);
     // when / then
-    expect(await banner.isBusy()).toBe(true);
+    expect(await banner.isBusy()).toBe(output);
     expect(fixture.nativeElement.querySelector('.sspc-banner__spinner')).not.toBeNull();
     await expectNoA11yViolations(fixture.nativeElement.querySelector('sspc-banner') as HTMLElement);
   });
 
-  it.each([{ name: 'given a long message with an action, then the message is marked to truncate on one line' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given a long message with an action, when it renders, then the message truncates on one line',
+      input: {
+        message: 'Uma mensagem bem longa que precisa ficar em uma linha e deixar a ação visível.',
+      },
+      output: true,
+    },
+  ])('$name', async ({ input, output }) => {
     // given
-    const { banner } = await setup({ message: 'Uma mensagem bem longa que precisa ficar em uma linha e deixar a ação visível.' });
+    const { banner } = await setup(input);
     // when / then
-    expect(await banner.isMessageTruncated()).toBe(true);
-  });
-
-  it.each([{ name: 'given no action, then the message wraps instead of truncating' }])('$name', async () => {
-    // given
-    const { banner } = await setup({ actionLabel: undefined, message: 'Conexão insegura. Abra o endereço HTTPS confiável para instalar e usar offline.' });
-    // when / then
-    expect(await banner.isMessageTruncated()).toBe(false);
+    expect(await banner.isMessageTruncated()).toBe(output);
   });
 
   it.each([
-    { name: 'given tone error, then the banner reports the error tone', tone: 'error' as const },
-    { name: 'given tone info, then the banner reports the info tone', tone: 'info' as const },
-  ])('$name', async ({ tone }) => {
+    {
+      name: 'given a message with no action, when it renders, then it wraps instead of truncating',
+      input: {
+        actionLabel: undefined,
+        message: 'Conexão insegura. Abra o endereço HTTPS confiável para instalar e usar offline.',
+      },
+      output: false,
+    },
+  ])('$name', async ({ input, output }) => {
+    // given
+    const { banner } = await setup(input);
+    // when / then
+    expect(await banner.isMessageTruncated()).toBe(output);
+  });
+
+  it.each([
+    {
+      name: 'given tone error, when it renders, then the banner reports the error tone',
+      input: 'error' as const,
+      output: 'error',
+    },
+    {
+      name: 'given tone info, when it renders, then the banner reports the info tone',
+      input: 'info' as const,
+      output: 'info',
+    },
+  ])('$name', async ({ input: tone, output }) => {
     // given / when
     const { banner } = await setup({ tone, actionLabel: undefined });
     // then
-    expect(await banner.tone()).toBe(tone);
+    expect(await banner.tone()).toBe(output);
   });
 
-  it.each([{ name: 'given no action, then axe reports no violations' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given no action, when it renders, then axe reports no violations',
+      input: { actionLabel: undefined },
+      output: 'sspc-banner',
+    },
+  ])('$name', async ({ input, output }) => {
     // given
-    const { fixture } = await setup({ actionLabel: undefined });
+    const { fixture } = await setup(input);
     // when / then
-    await expectNoA11yViolations(fixture.nativeElement.querySelector('sspc-banner') as HTMLElement);
+    await expectNoA11yViolations(fixture.nativeElement.querySelector(output) as HTMLElement);
   });
 });

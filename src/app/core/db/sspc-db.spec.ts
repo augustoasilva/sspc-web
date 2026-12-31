@@ -32,13 +32,19 @@ describe('SspcDb', () => {
     expect(schema.indexes.map((index) => index.name)).toEqual(output.indexes);
   });
 
-  it.each([{ name: 'given no override, when the token is injected, then it gives one shared SspcDb' }])('$name', () => {
+  it.each([
+    {
+      name: 'given no override, when the token is injected twice, then it gives one shared SspcDb',
+      input: SSPC_DB,
+      output: SspcDb,
+    },
+  ])('$name', ({ input, output }) => {
     // given
     TestBed.resetTestingModule();
     // when
-    const first = TestBed.inject(SSPC_DB);
+    const first = TestBed.inject(input);
     // then
-    expect(first).toBeInstanceOf(SspcDb);
-    expect(TestBed.inject(SSPC_DB)).toBe(first);
+    expect(first).toBeInstanceOf(output);
+    expect(TestBed.inject(input)).toBe(first);
   });
 });

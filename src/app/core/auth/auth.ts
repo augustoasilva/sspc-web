@@ -78,7 +78,10 @@ export class Auth {
   private sessionExpired = false;
   private held = false;
   private releaseWaiters: (() => void)[] = [];
-  private retry: (() => void) | undefined;
+  private retries: (() => void)[] = [];
+  // Transitions under way; a sign-out can finish while a session end is still held.
+  private transitions = 0;
+  private signOutsElsewhere = 0;
   private expiryTimer: ReturnType<typeof setTimeout> | undefined;
   private watching = false;
   private checking: Promise<void> | undefined;
@@ -133,7 +136,13 @@ export class Auth {
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('online', onOnline);
     });
-    if (this.statusState() === 'authenticated' && !this.confirmedState()) void this.confirm();
+    if (this.statusState() === 'authenticated') {
+      if (!this.confirmedState()) void this.confirm();
+    } else {
+      // Sign-in opened directly, with nothing saved: the cookie may still be good (FR-007).
+      // A guard that has already asked is not asked again.
+      void this.identityCheck(ME_TIMEOUT_MS);
+    }
   }
 
   // For the guard, when nothing is saved: the cookie may still be good. It asks once per run.
@@ -171,8 +180,13 @@ export class Auth {
     }
     // A transition that started during the read is waited for, and the question asked again.
     if (this.endingState() || this.userState()?.id !== shown.id) return this.recheck();
-    if (saved?.id !== shown.id) await this.end(() => this.leave(saved));
+    if (saved?.id !== shown.id) await this.end(() => this.leave());
     return true;
+  }
+
+  // Another view signed out: an account change waiting here for a save is out of date.
+  noteSignOutElsewhere(): void {
+    this.signOutsElsewhere += 1;
   }
 
   // Queried at the moment of the request (FR-024).
@@ -209,8 +223,7 @@ export class Auth {
   }
 
   retrySessionEnd(): void {
-    this.retry?.();
-    this.retry = undefined;
+    for (const resolve of this.retries.splice(0)) resolve();
   }
 
   // While held, a session end removes nothing and goes nowhere: a forced update goes first.
@@ -304,11 +317,15 @@ export class Auth {
     }
   }
 
-  // The single flight of everything that ends the local session.
+  // Everything that ends or changes the local session; `ending` while any of it is under way.
   private end(steps: () => Promise<void>): Promise<void> {
+    this.transitions += 1;
     this.endingState.set(true);
-    const run = steps().finally(() => this.endingState.set(false));
-    this.ended = run.catch(() => undefined);
+    const run = steps().finally(() => {
+      this.transitions -= 1;
+      if (!this.transitions) this.endingState.set(false);
+    });
+    this.ended = Promise.all([this.ended, run.catch(() => undefined)]).then(() => undefined);
     return run;
   }
 
@@ -332,11 +349,27 @@ export class Auth {
     await this.showSignIn();
   }
 
-  // The saved copy no longer names the person shown; `next` is who it names now.
-  private async leave(next: SavedUser | null): Promise<void> {
-    await this.saveTypedText();
-    if (next) {
-      this.establish(next);
+  // The saved copy no longer names the person shown. Who it names is read again after the
+  // save, which may have waited through further changes.
+  private async leave(): Promise<void> {
+    const started = this.generationState();
+    const latest = await this.saveThenRead();
+    // A sign-out confirmed meanwhile has already done the rest.
+    if (this.generationState() === started) await this.follow(latest);
+  }
+
+  // Saves what was typed and reads who is saved, until nothing was typed during the read.
+  private async saveThenRead(): Promise<SavedUser | null> {
+    for (;;) {
+      await this.saveTypedText();
+      const saved = await this.meta.readUser();
+      if (!this.unsaved.hasUnsaved()) return saved;
+    }
+  }
+
+  private async follow(saved: SavedUser | null): Promise<void> {
+    if (saved) {
+      this.establish(saved);
       return;
     }
     this.generationState.update((current) => current + 1);
@@ -363,7 +396,7 @@ export class Auth {
     } catch {
       return 'failed';
     }
-    await this.clearSignedOut();
+    await this.end(() => this.clearSignedOut());
     return 'signed-out';
   }
 
@@ -378,9 +411,11 @@ export class Auth {
     await this.meta.removeLastEmail();
     await this.meta.removeReturnTo();
     await this.refreshPrefill();
-    await this.unsaved.flushAll();
     this.sessionExpired = false;
     this.channel?.postMessage('signed-out');
+    // What was typed while the logout was on its way stays on screen until it is saved under
+    // its writer. A hold is not waited for: the forced update is waiting for this sign-out.
+    if (this.unsaved.hasUnsaved()) await this.saveTypedText({ honourHold: false });
     await this.showSignIn();
   }
 
@@ -418,18 +453,22 @@ export class Auth {
   }
 
   // Another account answers for the cookie: what the person shown typed is saved under their
-  // own account before anything changes hands (FR-020, FR-021).
+  // own account before anything changes hands (FR-020, FR-021). The new account is written only
+  // if nothing happened to the saved copy in the meantime.
   private async switchTo(next: SavedUser, generation: number): Promise<void> {
+    const shown = this.userState()?.id;
+    const signOuts = this.signOutsElsewhere;
     const current = () =>
       generation === this.generationState() && this.statusState() === 'authenticated';
-    await this.saveTypedText();
+    let saved = await this.saveThenRead();
     if (!current()) return;
-    await this.meta.saveUser(next);
-    // What was typed while the record was written.
-    await this.saveTypedText();
-    if (!current()) return;
-    this.establish(next);
-    this.confirmedState.set(true);
+    if (saved?.id === shown && signOuts === this.signOutsElsewhere) {
+      await this.meta.saveUser(next);
+      saved = await this.saveThenRead();
+      if (!current()) return;
+    }
+    await this.follow(saved);
+    if (saved?.id === next.id) this.confirmedState.set(true);
   }
 
   // A background answer signed a guest in while the sign-in screen showed (FR-007).
@@ -488,16 +527,17 @@ export class Auth {
 
   // Waits for a typing pause and for every dirty field to be saved. A field that cannot be
   // saved blocks until a retry succeeds.
-  private async saveTypedText(): Promise<void> {
+  private async saveTypedText({ honourHold = true } = {}): Promise<void> {
+    const held = () => honourHold && this.held;
     for (;;) {
-      await this.released();
+      if (honourHold) await this.released();
       await this.typingPause.idle();
-      if (this.held) continue;
+      if (held()) continue;
       const blocked = await this.unsaved.flushAll();
-      if (this.held) continue;
+      if (held()) continue;
       if (!blocked.length) break;
       this.saveBlockedState.set(true);
-      await new Promise<void>((resolve) => (this.retry = resolve));
+      await new Promise<void>((resolve) => this.retries.push(resolve));
     }
     this.saveBlockedState.set(false);
   }

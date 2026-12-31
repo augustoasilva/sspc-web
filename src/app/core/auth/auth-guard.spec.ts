@@ -9,7 +9,6 @@ import {
   provideRouter,
 } from '@angular/router';
 import { useFakeDb } from '@sspc/testing/fake-db';
-import { AppUpdate } from '../app-update';
 import { FakeAuth } from '@sspc/testing/fakes';
 import { SSPC_DB, SspcDb } from '../db/sspc-db';
 import { Auth } from './auth';
@@ -49,22 +48,22 @@ describe('guards', () => {
 
   it.each([
     {
-      name: 'given a signed-in person, then the route is allowed',
+      name: 'given a signed-in person, when the guard runs, then the route is allowed',
       input: { status: 'authenticated' as const, url: '/sobre' },
       output: { result: true as boolean | string, saved: undefined as string | undefined },
     },
     {
-      name: 'given a signed-out person, then they go to sign-in and the path is saved',
+      name: 'given a signed-out person, when the guard runs, then they go to sign-in and the path is saved',
       input: { status: 'unauthenticated' as const, url: '/sobre?x=1#y' },
       output: { result: '/entrar', saved: '/sobre' },
     },
     {
-      name: 'given the start page, then there is nothing to save',
+      name: 'given the start page, when the guard runs, then there is nothing to save',
       input: { status: 'unauthenticated' as const, url: '/' },
       output: { result: '/entrar', saved: undefined },
     },
     ...['//evil.example', '/entrar', '/api/v1/me', '/zzz'].map((url) => ({
-      name: `given the refused path ${url}, then it is not saved`,
+      name: `given the refused path ${url}, when the guard runs, then it is not saved`,
       input: { status: 'unauthenticated' as const, url },
       output: { result: '/entrar' as boolean | string, saved: undefined },
     })),
@@ -79,13 +78,19 @@ describe('guards', () => {
     expect(saved?.path).toBe(output.saved);
   });
 
-  it.each([{ name: 'authGuard: given the local read is pending, then it waits for it' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given the local read is pending, when the guard runs, then it waits for it',
+      input: '/sobre',
+      output: true,
+    },
+  ])('$name', async ({ input, output }) => {
     // given
     auth.status.set('restoring');
     let finish: () => void = () => undefined;
     auth.restored = new Promise<void>((resolve) => (finish = resolve));
     let result: GuardResult | undefined;
-    const pending = run(authGuard, '/sobre').then((value) => (result = value));
+    const pending = run(authGuard, input).then((value) => (result = value));
     await Promise.resolve();
     expect(result).toBeUndefined();
     // when
@@ -93,22 +98,22 @@ describe('guards', () => {
     finish();
     await pending;
     // then
-    expect(result).toBe(true);
+    expect(result).toBe(output);
   });
 
   it.each([
     {
-      name: 'given nothing cached and me confirms, then the route is allowed',
+      name: 'given nothing cached and me confirms, when the guard runs, then the route is allowed',
       input: { status: 'unauthenticated' as const, confirms: true },
       output: { result: true as boolean | string, checks: [5_000] },
     },
     {
-      name: 'given nothing cached and me does not confirm, then they go to sign-in',
+      name: 'given nothing cached and me does not confirm, when the guard runs, then they go to sign-in',
       input: { status: 'unauthenticated' as const, confirms: false },
       output: { result: '/entrar', checks: [5_000] },
     },
     {
-      name: 'given a cached person, then no check is made',
+      name: 'given a cached person, when the guard runs, then no check is made',
       input: { status: 'authenticated' as const, confirms: false },
       output: { result: true, checks: [] },
     },
@@ -125,12 +130,12 @@ describe('guards', () => {
 
   it.each([
     {
-      name: 'given a signed-in person, then sign-in goes home',
+      name: 'given a signed-in person, when the guard runs, then sign-in goes home',
       input: 'authenticated',
       output: '/',
     },
     {
-      name: 'given a signed-out person, then sign-in is allowed',
+      name: 'given a signed-out person, when the guard runs, then sign-in is allowed',
       input: 'unauthenticated',
       output: true,
     },
@@ -144,23 +149,24 @@ describe('guards', () => {
   });
 
   it.each([
-    { name: 'given no session end, then leaving is allowed', input: [false, true], output: true },
     {
-      name: 'given a session end and saved text, then leaving is allowed',
+      name: 'given no session end, when leaving, then leaving is allowed',
+      input: [false, true],
+      output: true,
+    },
+    {
+      name: 'given a session end and saved text, when leaving, then leaving is allowed',
       input: [true, false],
       output: true,
     },
     {
-      name: 'given a session end and unsaved text, then leaving is refused',
+      name: 'given a session end and unsaved text, when leaving, then leaving is refused',
       input: [true, true],
       output: false,
     },
   ])('keepTextGuard: $name', async ({ input: [ending, dirty], output }) => {
     // given
     auth.status.set('authenticated');
-    // given
-    auth.status.set('authenticated');
-    // given
     auth.ending.set(ending);
     const source = new FakeUnsavedSource();
     source.dirty.set(dirty);
@@ -180,35 +186,24 @@ describe('guards', () => {
 
   it.each([
     {
-      name: 'given unsaved text that can be saved, then it is saved and the screen is left',
-      input: { save: 'resolve' as const, forced: false },
+      name: 'given unsaved text that can be saved, when leaving, then it is saved and the screen is left',
+      input: 'resolve' as const,
       output: { left: true, dirty: false, blocked: null as string | null },
     },
     {
-      name: 'given a save that fails, then the screen is kept and the retry remembered',
-      input: { save: 'reject' as const, forced: false },
+      name: 'given a save that fails, when leaving, then the screen is kept and the retry remembered',
+      input: 'reject' as const,
       output: { left: false, dirty: true, blocked: '/sobre' },
     },
     {
-      name: 'given a field with no save routine, then ordinary navigation leaves it',
-      input: { save: 'absent' as const, forced: false },
-      output: { left: true, dirty: true, blocked: null },
-    },
-    {
-      name: 'given a required update and a field with no save routine, then the screen is kept',
-      input: { save: 'absent' as const, forced: true },
-      output: { left: false, dirty: true, blocked: '/sobre' },
-    },
-    {
-      name: 'given a required update and a failing save, then the screen is kept',
-      input: { save: 'reject' as const, forced: true },
+      name: 'given a field with no save routine, when leaving, then the screen is kept',
+      input: 'absent' as const,
       output: { left: false, dirty: true, blocked: '/sobre' },
     },
   ])('keepTextGuard: $name', async ({ input, output }) => {
     // given
     auth.status.set('authenticated');
-    TestBed.overrideProvider(AppUpdate, { useValue: { forced: () => input.forced } });
-    const source = new FakeUnsavedSource(input.save);
+    const source = new FakeUnsavedSource(input);
     const work = TestBed.inject(UnsavedWork);
     TestBed.runInInjectionContext(() => work.register(source));
     // when

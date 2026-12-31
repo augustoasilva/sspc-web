@@ -74,3 +74,9 @@ p {
 .sspc-veiled sspc-root {
   visibility: hidden;
 }
+
+// Except the banners, so that a save that is blocking a transition can be retried. They name
+// no one.
+.sspc-veiled.sspc-veiled--recovery sspc-root .sspc-shell__banner {
+  visibility: visible;
+}

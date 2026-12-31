@@ -200,6 +200,7 @@ function isUser(value: unknown): value is SavedUser {
   return (
     isRecord(value) &&
     typeof value['id'] === 'string' &&
+    value['id'] !== '' &&
     typeof value['name'] === 'string' &&
     typeof value['email'] === 'string'
   );

@@ -51,8 +51,9 @@ const BANNERS: Record<Failure, { tone: 'info' | 'error'; text: string }> = {
 
 const EMAIL_MAX = 254;
 const PASSWORD_MAX = 128;
-// The domain is dot-separated labels, none of them empty.
-const EMAIL_SHAPE = /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)*$/;
+// The domain is dot-separated labels of letters, digits and inner hyphens.
+const LABEL = '[\\p{L}\\p{N}](?:[\\p{L}\\p{M}\\p{N}-]*[\\p{L}\\p{M}\\p{N}])?';
+const EMAIL_SHAPE = new RegExp(`^[^\\s@]+@${LABEL}(\\.${LABEL})*$`, 'u');
 
 // Messages of data-model §Validation rules; empty when the value is acceptable.
 function emailProblem(value: string): string {

@@ -91,32 +91,40 @@ describe('LoginPage', () => {
 
   it.each([
     {
-      name: 'given an empty form, then both fields say so',
+      name: 'given an empty form, when the form is submitted, then both fields say so',
       input: { email: '', password: '' },
       output: ['Informe seu e-mail.', 'Informe sua senha.'],
     },
     {
-      name: 'given only spaces as email, then it counts as empty',
+      name: 'given only spaces as email, when the form is submitted, then it counts as empty',
       input: { email: '   ', password: PASSWORD },
       output: ['Informe seu e-mail.', ''],
     },
     {
-      name: 'given a malformed email, then the email field says so',
+      name: 'given a malformed email, when the form is submitted, then the email field says so',
       input: { email: 'nome', password: PASSWORD },
       output: ['Digite um e-mail válido.', ''],
     },
-    ...['nome@example..com', 'nome@.example.com', 'nome@example.com.'].map((email) => ({
-      name: `given the malformed domain of ${email}, then the email field says so`,
+    ...[
+      'nome@example..com',
+      'nome@.example.com',
+      'nome@example.com.',
+      'nome@example.com/entrar',
+      'nome@-example.com',
+      'nome@example-.com',
+      'nome@example.-com',
+    ].map((email) => ({
+      name: `given the malformed domain of ${email}, when the form is submitted, then the email field says so`,
       input: { email, password: PASSWORD },
       output: ['Digite um e-mail válido.', ''],
     })),
     {
-      name: 'given an email over 254 characters, then it is refused and kept whole',
+      name: 'given an email over 254 characters, when the form is submitted, then it is refused and kept whole',
       input: { email: longEmail, password: PASSWORD },
       output: ['O e-mail deve ter até 254 caracteres.', ''],
     },
     {
-      name: 'given a password over 128 characters, then it is refused and kept whole',
+      name: 'given a password over 128 characters, when the form is submitted, then it is refused and kept whole',
       input: { email: EMAIL, password: 'p'.repeat(129) },
       output: ['', 'A senha deve ter até 128 caracteres.'],
     },
@@ -135,58 +143,111 @@ describe('LoginPage', () => {
     expect(await password.attribute('aria-invalid')).toBe(output[1] ? 'true' : null);
   });
 
-  it.each([{ name: 'given a field error, when the person edits the field, then the error goes away' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given a field error, when the person edits the field, then the error goes away',
+      input: 'n',
+      output: '',
+    },
+  ])('$name', async ({ input, output }) => {
     // given
     const { button, errors, email } = await setup();
     await button.click();
     // when
-    await email.setValue('n');
+    await email.setValue(input);
     // then
-    expect((await errors())[0]).toBe('');
+    expect((await errors())[0]).toBe(output);
   });
 
-  it.each([{ name: 'given valid fields, then the email is trimmed and the password is not' }])('$name', async () => {
+  it.each(
+    [
+      'nome@sub-dominio.example.com',
+      'nome@exemplo.com.br',
+      'nome@localhost',
+      'nome@ação.example',
+    ].map((email) => ({
+      name: `given the valid address ${email} with spaces, when submitted, then it is sent trimmed`,
+      input: `  ${email}  `,
+      output: [{ email, password: PASSWORD }],
+    })),
+  )('$name', async ({ input, output }) => {
     // given
     const { auth, button, fill } = await setup();
-    await fill(`  ${EMAIL}  `, PASSWORD);
+    await fill(input, PASSWORD);
     // when
     await button.click();
     // then
-    expect(auth.signInCalls).toEqual([{ email: EMAIL, password: PASSWORD }]);
+    expect(auth.signInCalls).toEqual(output);
   });
 
-  it.each([{ name: 'given a request in flight, then the button is busy, ignores a second submit and keeps the fields' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given valid fields, when submitted, then the email is trimmed and the password is not',
+      input: `  ${EMAIL}  `,
+      output: [{ email: EMAIL, password: PASSWORD }],
+    },
+  ])('$name', async ({ input, output }) => {
+    // given
+    const { auth, button, fill } = await setup();
+    await fill(input, PASSWORD);
+    // when
+    await button.click();
+    // then
+    expect(auth.signInCalls).toEqual(output);
+  });
+
+  it.each([
+    {
+      name: 'given a request in flight, when submitted again, then the button stays busy and the fields are kept',
+      input: { email: EMAIL, password: PASSWORD },
+      output: { loading: true, calls: 1 },
+    },
+  ])('$name', async ({ input, output }) => {
     // given
     const { auth, button, fill, email, password } = await setup();
-    await fill(EMAIL, PASSWORD);
+    await fill(input.email, input.password);
     await button.click();
     // when
     await button.click();
     await password.pressEnter();
     // then
-    expect(await button.isLoading()).toBe(true);
-    expect(auth.signInCalls.length).toBe(1);
-    expect(await email.value()).toBe(EMAIL);
-    expect(await password.value()).toBe(PASSWORD);
+    expect(await button.isLoading()).toBe(output.loading);
+    expect(auth.signInCalls.length).toBe(output.calls);
+    expect(await email.value()).toBe(input.email);
+    expect(await password.value()).toBe(input.password);
   });
 
-  it.each([{ name: 'given the login request has ended, then the password is cleared before any identity step' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given a revealed password, when the login request ends, then it is cleared and masked before any identity step',
+      input: { email: EMAIL, password: PASSWORD },
+      output: { value: '', type: 'password' },
+    },
+  ])('$name', async ({ input, output }) => {
     // given
     const { auth, button, fill, password, navigate } = await setup();
-    await fill(EMAIL, PASSWORD);
+    await fill(input.email, input.password);
     await button.click();
     await password.toggleReveal();
     // when
     auth.settle();
     // then
-    expect(await password.value()).toBe('');
-    expect(await password.inputType()).toBe('password');
+    expect(await password.value()).toBe(output.value);
+    expect(await password.inputType()).toBe(output.type);
     expect(navigate).not.toHaveBeenCalled();
   });
 
   it.each([
-    { name: 'given a saved destination, then it goes there', input: '/sobre', output: '/sobre' },
-    { name: 'given no destination, then it goes home', input: null, output: '/' },
+    {
+      name: 'given a saved destination, when the form is submitted, then it goes there',
+      input: '/sobre',
+      output: '/sobre',
+    },
+    {
+      name: 'given no destination, when the form is submitted, then it goes home',
+      input: null,
+      output: '/',
+    },
   ])('$name', async ({ input, output }) => {
     // given
     const { fixture, auth, button, fill, navigate } = await setup();
@@ -200,55 +261,89 @@ describe('LoginPage', () => {
     expect(navigate).toHaveBeenCalledWith(output, { replaceUrl: true });
   });
 
-  it.each([{ name: 'given a typed password, when the person leaves the screen, then it is cleared' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given a typed password, when the person leaves the screen, then it is cleared',
+      input: PASSWORD,
+      output: '',
+    },
+  ])('$name', async ({ input, output }) => {
     // given
     const { fixture, fill, page } = await setup();
-    await fill(EMAIL, PASSWORD);
-    const input = await page.passwordElement();
+    await fill(EMAIL, input);
+    const element = await page.passwordElement();
     // when
     fixture.destroy();
     // then
-    expect((input as HTMLInputElement).value).toBe('');
+    expect((element as HTMLInputElement).value).toBe(output);
   });
 
-  it.each([{ name: 'given the page, then the fields are set up for the password manager' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given the page, when it renders, then the fields are set up for the password manager',
+      input: {},
+      output: {
+        email: { type: 'email', autocomplete: 'username', inputmode: 'email', placeholder: EMAIL },
+        password: { type: 'password', autocomplete: 'current-password' },
+      },
+    },
+  ])('$name', async ({ input, output }) => {
     // given / when
-    const { email, password } = await setup();
+    const { email, password } = await setup(input);
     // then
-    expect(await email.inputType()).toBe('email');
-    expect(await email.attribute('autocomplete')).toBe('username');
-    expect(await email.attribute('inputmode')).toBe('email');
-    expect(await email.attribute('placeholder')).toBe(EMAIL);
-    expect(await password.inputType()).toBe('password');
-    expect(await password.attribute('autocomplete')).toBe('current-password');
+    expect(await email.inputType()).toBe(output.email.type);
+    expect(await email.attribute('autocomplete')).toBe(output.email.autocomplete);
+    expect(await email.attribute('inputmode')).toBe(output.email.inputmode);
+    expect(await email.attribute('placeholder')).toBe(output.email.placeholder);
+    expect(await password.inputType()).toBe(output.password.type);
+    expect(await password.attribute('autocomplete')).toBe(output.password.autocomplete);
     expect(await password.hasReveal()).toBe(true);
     expect(await email.attribute('onpaste')).toBeNull();
     expect(await password.attribute('onpaste')).toBeNull();
   });
 
-  it.each([{ name: 'given the page, then it names no account holder and loads nothing from another origin' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given the page, when it renders, then it names no account holder and loads nothing from another origin',
+      input: {},
+      output: { text: 'Acesso restrito.', references: 0, ornaments: 5 },
+    },
+  ])('$name', async ({ input, output }) => {
     // given / when
-    const { root, page } = await setup();
+    const { root, page } = await setup(input);
     // then
-    expect(root.textContent).toContain('Acesso restrito.');
+    expect(root.textContent).toContain(output.text);
     expect(root.textContent).not.toMatch(/ilzy|augusto|@sosaio/i);
-    expect(await page.externalReferenceCount()).toBe(0);
-    expect(await page.ornamentCount()).toBeLessThanOrEqual(5);
+    expect(await page.externalReferenceCount()).toBe(output.references);
+    expect(await page.ornamentCount()).toBeLessThanOrEqual(output.ornaments);
   });
 
-  it.each([{ name: 'given an empty and an invalid form, then axe finds no violation' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given an empty form, when it is submitted and shows errors, then axe finds no violation before or after',
+      input: {},
+      output: ['Informe seu e-mail.', 'Informe sua senha.'],
+    },
+  ])('$name', async ({ input, output }) => {
     // given
-    const { root, button } = await setup();
+    const { root, button, errors } = await setup(input);
     await expectNoA11yViolations(root);
     // when
     await button.click();
+    expect(await errors()).toEqual(output);
     // then
     await expectNoA11yViolations(root);
   });
 
-  it.each([{ name: 'given the keyboard resizes the viewport, then the focused field is scrolled into view' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given an open keyboard, when the viewport resizes, then the button and the focused field are scrolled into view',
+      input: { height: 400, offsetTop: 0 },
+      output: 2,
+    },
+  ])('$name', async ({ input, output }) => {
     // given
-    const viewport = Object.assign(new EventTarget(), { height: 400, offsetTop: 0 });
+    const viewport = Object.assign(new EventTarget(), input);
     Object.defineProperty(window, 'visualViewport', { configurable: true, value: viewport });
     const { password, page } = await setup();
     const scrolled: Element[] = [];
@@ -261,6 +356,7 @@ describe('LoginPage', () => {
     // then
     const submit = await page.submitElement();
     expect(scrolled).toEqual([submit, document.activeElement]);
+    expect(scrolled).toHaveLength(output);
     delete (Element.prototype as Partial<Element>).scrollIntoView;
   });
 });
@@ -284,32 +380,32 @@ describe('LoginPage failure banners', () => {
 
   it.each([
     {
-      name: 'given wrong credentials, then an error banner says so',
+      name: 'given wrong credentials, when sign-in answers, then an error banner says so',
       input: { outcome: 'invalid-credentials' } as SignInResult,
       output: banner('error', 'E-mail ou senha incorretos.'),
     },
     {
-      name: 'given no connection, then an info banner says so',
+      name: 'given no connection, when sign-in answers, then an info banner says so',
       input: { outcome: 'offline' } as SignInResult,
       output: banner('info', 'Sem conexão. Para entrar é preciso estar online.'),
     },
     {
-      name: 'given an insecure context, then the banner asks for a secure connection',
+      name: 'given an insecure context, when sign-in answers, then the banner asks for a secure connection',
       input: { outcome: 'insecure' } as SignInResult,
       output: banner('error', 'Para entrar, use uma conexão segura.'),
     },
     {
-      name: 'given a failing server, then the banner asks to try again',
+      name: 'given a failing server, when sign-in answers, then the banner asks to try again',
       input: { outcome: 'unavailable' } as SignInResult,
       output: banner('error', 'Não foi possível entrar agora. Tente de novo em instantes.'),
     },
     {
-      name: 'given throttling with no wait, then the banner says to try later',
+      name: 'given throttling with no wait, when sign-in answers, then the banner says to try later',
       input: { outcome: 'throttled' } as SignInResult,
       output: banner('error', 'Muitas tentativas. Tente de novo mais tarde.'),
     },
     {
-      name: 'given a success, then there is no banner',
+      name: 'given a success, when sign-in answers, then there is no banner',
       input: { outcome: 'ok', returnTo: null } as SignInResult,
       output: [],
     },
@@ -326,56 +422,95 @@ describe('LoginPage failure banners', () => {
   });
 
   it.each([
-    { name: 'given a wrong password', input: EMAIL },
-    { name: 'given an unknown email', input: 'outro@example.com' },
-  ])('$name, then only the email is kept and the password has the focus', async ({ input }) => {
-    // given
-    const { banners, submit, email, password, button } = await setup();
-    await email.focus();
-    // when
-    await submit({ outcome: 'invalid-credentials' }, input);
-    // then
-    expect(await shown(banners)).toEqual(banner('error', 'E-mail ou senha incorretos.'));
-    expect(await email.value()).toBe(input);
-    expect(await password.value()).toBe('');
-    expect(await password.inputType()).toBe('password');
-    expect(await password.isFocused()).toBe(true);
-    expect(await button.isLoading()).toBe(false);
-  });
+    {
+      name: 'given a wrong password',
+      input: EMAIL,
+      output: banner('error', 'E-mail ou senha incorretos.'),
+    },
+    {
+      name: 'given an unknown email',
+      input: 'outro@example.com',
+      output: banner('error', 'E-mail ou senha incorretos.'),
+    },
+  ])(
+    '$name, when sign-in is refused, then only the email is kept and the password has the focus',
+    async ({ input, output }) => {
+      // given
+      const { banners, submit, email, password, button } = await setup();
+      await email.focus();
+      // when
+      await submit({ outcome: 'invalid-credentials' }, input);
+      // then
+      expect(await shown(banners)).toEqual(output);
+      expect(await email.value()).toBe(input);
+      expect(await password.value()).toBe('');
+      expect(await password.inputType()).toBe('password');
+      expect(await password.isFocused()).toBe(true);
+      expect(await button.isLoading()).toBe(false);
+    },
+  );
 
-  it.each([{ name: 'given the address is edited while busy, then a refusal keeps the submitted one' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given an edit while busy, when sign-in is refused, then the submitted address is kept',
+      input: 'outro@example.com',
+      output: EMAIL,
+    },
+  ])('$name', async ({ input, output }) => {
     // given
     const { fixture, auth, button, fill, email } = await setup();
     await fill(EMAIL, PASSWORD);
     await button.click();
-    await email.setValue('outro@example.com');
+    await email.setValue(input);
     // when
     auth.settle();
     auth.answer({ outcome: 'invalid-credentials' });
     await fixture.whenStable();
     // then
-    expect(await email.value()).toBe(EMAIL);
+    expect(await email.value()).toBe(output);
   });
 
-  it.each([{ name: 'given a banner, when the form is submitted again, then the banner goes away' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given a failure banner, when the form is submitted again, then the banner goes away',
+      input: 'unavailable' as const,
+      output: [] as unknown[],
+    },
+  ])('$name', async ({ input, output }) => {
     // given
     const { banners, submit, fill, button } = await setup();
-    await submit({ outcome: 'unavailable' });
+    await submit({ outcome: input });
     // when
     await fill(EMAIL, PASSWORD);
     await button.click();
     // then
-    expect(await shown(banners)).toEqual([]);
+    expect(await shown(banners)).toEqual(output);
   });
 
-  it.each([{ name: 'given an insecure origin, then the notice shows before anything is typed' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given an insecure origin, when the page renders, then the notice shows before anything is typed',
+      input: { secure: false },
+      output: banner('error', 'Para entrar, use uma conexão segura.'),
+    },
+  ])('$name', async ({ input, output }) => {
     // given / when
-    const { banners } = await setup({ secure: false });
+    const { banners } = await setup(input);
     // then
-    expect(await shown(banners)).toEqual(banner('error', 'Para entrar, use uma conexão segura.'));
+    expect(await shown(banners)).toEqual(output);
   });
 
-  it.each([{ name: 'given a wait, then submit is disabled for all of it with a countdown and no retry' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given a server wait, when it runs out, then submit was disabled for all of it with a countdown and no retry',
+      input: 3,
+      output: {
+        first: 'Muitas tentativas. Tente de novo em 3 segundos.',
+        last: 'Muitas tentativas. Tente de novo em 1 segundo.',
+        calls: 1,
+      },
+    },
+  ])('$name', async ({ input, output }) => {
     // given
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
     const { fixture, auth, banners, submit, fill, button, password } = await setup();
@@ -385,19 +520,19 @@ describe('LoginPage failure banners', () => {
       await fixture.whenStable();
     };
     // when
-    await submit({ outcome: 'throttled', waitSeconds: 3 });
+    await submit({ outcome: 'throttled', waitSeconds: input });
     // then
-    expect(await text()).toBe('Muitas tentativas. Tente de novo em 3 segundos.');
+    expect(await text()).toBe(output.first);
     expect(await button.isDisabled()).toBe(true);
     await fill(EMAIL, PASSWORD);
     await password.pressEnter();
     await pass(2000);
-    expect(await text()).toBe('Muitas tentativas. Tente de novo em 1 segundo.');
+    expect(await text()).toBe(output.last);
     expect(await button.isDisabled()).toBe(true);
     await pass(1000);
     expect(await shown(banners)).toEqual([]);
     expect(await button.isDisabled()).toBe(false);
-    expect(auth.signInCalls.length).toBe(1);
+    expect(auth.signInCalls.length).toBe(output.calls);
   });
 });
 
@@ -412,17 +547,17 @@ describe('LoginPage after an ended session', () => {
 
   it.each([
     {
-      name: 'given an ended session, then one banner explains and the email is filled',
+      name: 'given an ended session, when the page renders, then one banner explains and the email is filled',
       input: { ended: true, prefill: EMAIL },
       output: { banners: [['info', ENDED]], email: EMAIL },
     },
     {
-      name: 'given a later opening within the prefill time, then only the email is filled',
+      name: 'given a later opening within the prefill time, when the page renders, then only the email is filled',
       input: { ended: false, prefill: EMAIL },
       output: { banners: [], email: EMAIL },
     },
     {
-      name: 'given no ended session, then the screen is empty with no hint',
+      name: 'given no ended session, when the page renders, then the screen is empty with no hint',
       input: { ended: false, prefill: null },
       output: { banners: [], email: '' },
     },
@@ -439,9 +574,13 @@ describe('LoginPage after an ended session', () => {
   });
 
   it.each([
-    { name: 'given an untouched prefill, then expiry clears it', input: null, output: '' },
     {
-      name: 'given an edited prefill, then expiry leaves it',
+      name: 'given an untouched prefill, when the page renders, then expiry clears it',
+      input: null,
+      output: '',
+    },
+    {
+      name: 'given an edited prefill, when the page renders, then expiry leaves it',
       input: 'outro@example.com',
       output: 'outro@example.com',
     },
@@ -457,23 +596,35 @@ describe('LoginPage after an ended session', () => {
     expect(await email.value()).toBe(output);
   });
 
-  it.each([{ name: 'given what was kept goes away, then the explanation goes with it' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given a kept address, when it goes away, then the explanation goes with it',
+      input: { ended: true, prefill: EMAIL },
+      output: { banners: [] as unknown[], email: '' },
+    },
+  ])('$name', async ({ input, output }) => {
     // given
-    const { auth, banners, email, fixture } = await setup({ ended: true, prefill: EMAIL });
+    const { auth, banners, email, fixture } = await setup(input);
     await fixture.whenStable();
     // when
     auth.prefillEmail.set(null);
     await fixture.whenStable();
     // then
-    expect(await texts(banners)).toEqual([]);
-    expect(await email.value()).toBe('');
+    expect(await texts(banners)).toEqual(output.banners);
+    expect(await email.value()).toBe(output.email);
   });
 
-  it.each([{ name: 'given an insecure origin, then its notice wins over the ended session' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given an insecure origin and an ended session, when the page renders, then the insecure notice wins',
+      input: { secure: false, ended: true },
+      output: [['error', 'Para entrar, use uma conexão segura.']],
+    },
+  ])('$name', async ({ input, output }) => {
     // given / when
-    const { banners } = await setup({ secure: false, ended: true });
+    const { banners } = await setup(input);
     // then
-    expect(await texts(banners)).toEqual([['error', 'Para entrar, use uma conexão segura.']]);
+    expect(await texts(banners)).toEqual(output);
   });
 });
 
@@ -483,14 +634,20 @@ describe('LoginPage when sign-in is refused as too old', () => {
 
   afterEach(() => document.body.replaceChildren());
 
-  it.each([{ name: 'given a 426, then the password is cleared and masked before the update starts' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given a revealed password, when sign-in answers 426, then it is cleared and masked before the update starts',
+      input: 426,
+      output: [{ value: '', type: 'password' }],
+    },
+  ])('$name', async ({ input, output }) => {
     // given
     const seen: { value: string; type: string }[] = [];
     let pending: Promise<void> | undefined;
     const update = {
       forceUpdate: () => {
-        const input = passwordInput as HTMLInputElement;
-        seen.push({ value: input.value, type: input.type });
+        const element = passwordInput as HTMLInputElement;
+        seen.push({ value: element.value, type: element.type });
         return (pending = Promise.resolve());
       },
     };
@@ -518,9 +675,9 @@ describe('LoginPage when sign-in is refused as too old', () => {
     // when
     TestBed.inject(HttpTestingController)
       .expectOne('/api/v1/auth/login')
-      .flush(null, { status: 426, statusText: 'x' });
+      .flush(null, { status: input, statusText: 'x' });
     await pending;
     // then
-    expect(seen).toEqual([{ value: '', type: 'password' }]);
+    expect(seen).toEqual(output);
   });
 });

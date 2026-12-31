@@ -47,52 +47,52 @@ describe('TypingPause', () => {
 
   it.each([
     {
-      name: 'given nothing typed, then it resolves at once',
+      name: 'given nothing typed, when waiting for the pause, then it resolves at once',
       input: { before: [], after: [] },
       output: true,
     },
     {
-      name: 'given only a checkbox changed, then it resolves at once',
+      name: 'given only a checkbox changed, when waiting for the pause, then it resolves at once',
       input: { before: ['type-checkbox'], after: [] },
       output: true,
     },
     {
-      name: 'given a keystroke, then it waits before 3 seconds',
+      name: 'given a keystroke, when waiting for the pause, then it waits before 3 seconds',
       input: { before: ['type'], after: [2999] },
       output: false,
     },
     {
-      name: 'given a keystroke, then 3 seconds without another resolves it',
+      name: 'given a keystroke, when waiting for the pause, then 3 seconds without another resolves it',
       input: { before: ['type'], after: [3000] },
       output: true,
     },
     {
-      name: 'given a second keystroke, then the 3 seconds start again',
+      name: 'given a second keystroke, when waiting for the pause, then the 3 seconds start again',
       input: { before: ['type'], after: [2000, 'type', 2999] },
       output: false,
     },
     {
-      name: 'given a keystroke, then the field losing focus resolves it',
+      name: 'given a keystroke, when waiting for the pause, then the field losing focus resolves it',
       input: { before: ['type'], after: ['blur'] },
       output: true,
     },
     {
-      name: 'given a keystroke, then focus on another element resolves it',
+      name: 'given a keystroke, when waiting for the pause, then focus on another element resolves it',
       input: { before: ['type'], after: ['focus-other'] },
       output: true,
     },
     {
-      name: 'given a keystroke, then hiding the document resolves it',
+      name: 'given a keystroke, when waiting for the pause, then hiding the document resolves it',
       input: { before: ['type'], after: ['hide'] },
       output: true,
     },
     {
-      name: 'given typing that never stops, then it keeps waiting',
+      name: 'given typing that never stops, when waiting for the pause, then it keeps waiting',
       input: { before: ['type'], after: [2000, 'type', 2000, 'type', 2000, 'type', 2000] },
       output: false,
     },
     {
-      name: 'given the pause already passed, then a later caller resolves at once',
+      name: 'given the pause already passed, when waiting for the pause, then a later caller resolves at once',
       input: { before: ['type', 3000], after: [] },
       output: true,
     },
@@ -111,15 +111,21 @@ describe('TypingPause', () => {
     },
   );
 
-  it.each([{ name: 'given two waiters, when the pause comes, then both resolve together' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given two waiters, when the pause comes, then both resolve together',
+      input: 3000,
+      output: [1, 2],
+    },
+  ])('$name', async ({ input, output }) => {
     // given
     await run('type');
     const resolved: number[] = [];
     void pause.idle().then(() => resolved.push(1));
     void pause.idle().then(() => resolved.push(2));
     // when
-    await run(3000);
+    await run(input);
     // then
-    expect(resolved).toEqual([1, 2]);
+    expect(resolved).toEqual(output);
   });
 });

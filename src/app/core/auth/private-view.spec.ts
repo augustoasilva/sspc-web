@@ -19,7 +19,7 @@ import { Auth } from './auth';
 import { AUTH_CHANNEL } from './auth-channel';
 import { authGuard, guestGuard } from './auth-guard';
 import { AuthMeta } from './auth-meta';
-import { PrivateView, RECHECK_RETRY_MS, VEILED_CLASS } from './private-view';
+import { PrivateView, RECHECK_RETRY_MS, RECOVERY_CLASS, VEILED_CLASS } from './private-view';
 
 declare function setImmediate(callback: () => void): void;
 const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -54,7 +54,8 @@ describe('PrivateView', () => {
 
   afterEach(() => {
     TestBed.resetTestingModule();
-    document.documentElement.classList.remove(VEILED_CLASS);
+    document.documentElement.classList.remove(VEILED_CLASS, RECOVERY_CLASS);
+    vi.useRealTimers();
   });
 
   const settle = async () => {
@@ -80,34 +81,52 @@ describe('PrivateView', () => {
   // What a sign-out in another view leaves in the shared storage.
   const signedOutElsewhere = () => db().meta.clear();
 
-  it.each([{ name: 'given another view signs out, then this one clears and shows sign-in' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given another view signs out, when its message arrives, then this one clears and shows sign-in',
+      input: 'signed-out',
+      output: { status: 'unauthenticated', url: '/entrar' },
+    },
+  ])('$name', async ({ input, output }) => {
     // given
     const { auth, router } = await open();
     await signedOutElsewhere();
     // when
-    channel.receive('signed-out');
+    channel.receive(input);
     await settle();
     // then
-    expect(auth.status()).toBe('unauthenticated');
+    expect(auth.status()).toBe(output.status);
     expect(auth.user()).toBeNull();
-    expect(router.url).toBe('/entrar');
+    expect(router.url).toBe(output.url);
   });
 
-  it.each([{ name: 'given a message while the saved identity is still there, then nothing changes' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given the saved identity is still there, when a message arrives, then nothing changes',
+      input: 'signed-out',
+      output: { status: 'authenticated', url: '/sobre' },
+    },
+  ])('$name', async ({ input, output }) => {
     // given
     const { auth, router } = await open();
     // when
-    channel.receive('signed-out');
+    channel.receive(input);
     await settle();
     // then
-    expect(auth.status()).toBe('authenticated');
-    expect(router.url).toBe('/sobre');
+    expect(auth.status()).toBe(output.status);
+    expect(router.url).toBe(output.url);
   });
 
-  it.each([{ name: 'given unsaved text in this view, then it is saved before the view is cleared' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given unsaved text, when another view signs out, then it is saved before this view is cleared',
+      input: 'reject' as const,
+      output: { blocked: true, status: 'unauthenticated' },
+    },
+  ])('$name', async ({ input, output }) => {
     // given
     const { auth } = await open();
-    const source = new FakeUnsavedSource('reject');
+    const source = new FakeUnsavedSource(input);
     TestBed.runInInjectionContext(() => TestBed.inject(UnsavedWork).register(source));
     await signedOutElsewhere();
     // when
@@ -115,33 +134,39 @@ describe('PrivateView', () => {
     await settle();
     // then
     expect(auth.status()).toBe('authenticated');
-    expect(auth.saveBlocked()).toBe(true);
+    expect(auth.saveBlocked()).toBe(output.blocked);
     // when
     source.flushResult = 'resolve';
     auth.retrySessionEnd();
     await settle();
     // then
-    expect(auth.status()).toBe('unauthenticated');
+    expect(auth.status()).toBe(output.status);
     expect(source.dirty()).toBe(false);
-  });
-
-  it.each([{ name: 'given the page is about to freeze, then private content is hidden' }])('$name', async () => {
-    // given
-    await open();
-    // when
-    page('pagehide', true);
-    // then
-    expect(veiled()).toBe(true);
   });
 
   it.each([
     {
-      name: 'given a restored page still signed in, then it is shown again',
+      name: 'given a signed-in view, when the page is about to freeze, then private content is hidden',
+      input: 'pagehide' as const,
+      output: true,
+    },
+  ])('$name', async ({ input, output }) => {
+    // given
+    await open();
+    // when
+    page(input, true);
+    // then
+    expect(veiled()).toBe(output);
+  });
+
+  it.each([
+    {
+      name: 'given a restored page still signed in, when the page is restored, then it is shown again',
       input: { signOut: false, persisted: true },
       output: { url: '/sobre', status: 'authenticated' },
     },
     {
-      name: 'given a restored page after sign-out, then sign-in shows before anything private',
+      name: 'given a restored page after sign-out, when the page is restored, then sign-in shows before anything private',
       input: { signOut: true, persisted: true },
       output: { url: '/entrar', status: 'unauthenticated' },
     },
@@ -160,7 +185,13 @@ describe('PrivateView', () => {
     expect(auth.status()).toBe(output.status);
   });
 
-  it.each([{ name: 'given a restored page whose identity cannot be read, then it stays covered until it can' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given an unreadable identity, when the page is restored, then it stays covered until it can be read',
+      input: RECHECK_RETRY_MS,
+      output: '/sobre',
+    },
+  ])('$name', async ({ input, output }) => {
     // given
     const { router } = await open();
     const read = vi.spyOn(TestBed.inject(AuthMeta), 'readUser').mockRejectedValue(new Error('x'));
@@ -173,15 +204,20 @@ describe('PrivateView', () => {
     expect(veiled()).toBe(true);
     // when
     read.mockRestore();
-    await vi.advanceTimersByTimeAsync(RECHECK_RETRY_MS);
+    await vi.advanceTimersByTimeAsync(input);
     await settle();
     // then
     expect(veiled()).toBe(false);
-    expect(router.url).toBe('/sobre');
-    vi.useRealTimers();
+    expect(router.url).toBe(output);
   });
 
-  it.each([{ name: 'given a restored page while a sign-out elsewhere is still ending, then it stays covered' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given a sign-out elsewhere still ending, when the page is restored, then it stays covered',
+      input: 'signed-out',
+      output: '/entrar',
+    },
+  ])('$name', async ({ input, output }) => {
     // given
     const { auth, router } = await open();
     const source = new FakeUnsavedSource('resolve');
@@ -199,7 +235,7 @@ describe('PrivateView', () => {
       }),
     );
     await signedOutElsewhere();
-    channel.receive('signed-out');
+    channel.receive(input);
     await settle();
     page('pagehide', true);
     // when
@@ -213,21 +249,33 @@ describe('PrivateView', () => {
     await settle();
     // then
     expect(veiled()).toBe(false);
-    expect(router.url).toBe('/entrar');
+    expect(router.url).toBe(output);
   });
 
-  it.each([{ name: 'given a first pageshow, then nothing is hidden or rechecked' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given a first page show, when it is not a restore, then nothing is hidden or rechecked',
+      input: false,
+      output: { veiled: false, url: '/sobre' },
+    },
+  ])('$name', async ({ input, output }) => {
     // given
     const { router } = await open();
     // when
-    page('pageshow', false);
+    page('pageshow', input);
     await settle();
     // then
-    expect(veiled()).toBe(false);
-    expect(router.url).toBe('/sobre');
+    expect(veiled()).toBe(output.veiled);
+    expect(router.url).toBe(output.url);
   });
 
-  it.each([{ name: 'given a signed-out person, when going back to a private screen, then sign-in shows' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given a signed-out person, when going back to a private screen, then sign-in shows',
+      input: '/sobre',
+      output: '/entrar',
+    },
+  ])('$name', async ({ input, output }) => {
     // given
     const { router } = await open();
     await signedOutElsewhere();
@@ -236,15 +284,23 @@ describe('PrivateView', () => {
     // The guard would otherwise wait for `/me` once.
     connectivity.setOnline(false);
     // when
-    await router.navigateByUrl('/sobre');
+    await router.navigateByUrl(input);
     // then
-    expect(router.url).toBe('/entrar');
+    expect(router.url).toBe(output);
   });
 
   it.each([
-    { name: 'given a reopening online, then sign-in shows', input: true },
-    { name: 'given a reopening offline, then sign-in shows', input: false },
-  ])('$name', async ({ input }) => {
+    {
+      name: 'given a reopening online, when opening a private screen, then sign-in shows',
+      input: true,
+      output: '/entrar',
+    },
+    {
+      name: 'given a reopening offline, when opening a private screen, then sign-in shows',
+      input: false,
+      output: '/entrar',
+    },
+  ])('$name', async ({ input, output }) => {
     // given
     connectivity.setOnline(input);
     const auth = TestBed.inject(Auth);
@@ -260,7 +316,72 @@ describe('PrivateView', () => {
     }
     await navigation;
     // then
-    expect(router.url).toBe('/entrar');
+    expect(router.url).toBe(output);
     expect(auth.user()).toBeNull();
+  });
+
+  it.each([
+    {
+      name: 'given a sign-out elsewhere, when the identity cannot be read, then the view is covered until it can',
+      input: true,
+      output: { url: '/entrar', status: 'unauthenticated' },
+    },
+    {
+      name: 'given a message while signed in, when the identity cannot be read, then the view is covered and then shown',
+      input: false,
+      output: { url: '/sobre', status: 'authenticated' },
+    },
+  ])('$name', async ({ input, output }) => {
+    // given
+    const { auth, router } = await open();
+    if (input) await signedOutElsewhere();
+    const read = vi.spyOn(TestBed.inject(AuthMeta), 'readUser').mockRejectedValue(new Error('x'));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    // when
+    channel.receive('signed-out');
+    await settle();
+    // then
+    expect(veiled()).toBe(true);
+    // when
+    read.mockRestore();
+    await vi.advanceTimersByTimeAsync(RECHECK_RETRY_MS);
+    await settle();
+    // then
+    expect(veiled()).toBe(false);
+    expect(router.url).toBe(output.url);
+    expect(auth.status()).toBe(output.status);
+  });
+
+  it.each([
+    {
+      name: 'given a restored page after sign-out, when its draft cannot be saved, then it stays covered with the retry reachable',
+      input: 'reject' as const,
+      output: { url: '/entrar', status: 'unauthenticated' },
+    },
+  ])('$name', async ({ input, output }) => {
+    // given
+    const { auth, router } = await open();
+    const source = new FakeUnsavedSource(input);
+    TestBed.runInInjectionContext(() => TestBed.inject(UnsavedWork).register(source));
+    page('pagehide', true);
+    await signedOutElsewhere();
+    // when
+    page('pageshow', true);
+    await settle();
+    TestBed.tick();
+    // then
+    expect(auth.saveBlocked()).toBe(true);
+    expect(veiled()).toBe(true);
+    expect(document.documentElement.classList.contains(RECOVERY_CLASS)).toBe(true);
+    // when
+    source.flushResult = 'resolve';
+    auth.retrySessionEnd();
+    await settle();
+    TestBed.tick();
+    // then
+    expect(veiled()).toBe(false);
+    expect(document.documentElement.classList.contains(RECOVERY_CLASS)).toBe(false);
+    expect(router.url).toBe(output.url);
+    expect(auth.status()).toBe(output.status);
   });
 });

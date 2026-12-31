@@ -67,27 +67,47 @@ describe('SspcTextField', () => {
     document.body.replaceChildren();
   });
 
-  it.each([{ name: 'given a label, then it is bound to the input' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given a label, when it renders, then it is bound to the input',
+      input: {},
+      output: { label: 'Senha', bound: true },
+    },
+  ])('$name', async ({ input, output }) => {
     // given / when
-    const { field } = await setup();
+    const { field } = await setup(input);
     // then
-    expect(await field.label()).toBe('Senha');
-    expect(await field.isLabelBound()).toBe(true);
-  });
-
-  it.each([{ name: 'given an email type, then the input gets the type, autocomplete and inputmode' }])('$name', async () => {
-    // given / when
-    const { field } = await setup({ type: 'email' });
-    // then
-    expect(await field.inputType()).toBe('email');
-    expect(await field.attribute('autocomplete')).toBe('current-password');
-    expect(await field.attribute('inputmode')).toBe('text');
+    expect(await field.label()).toBe(output.label);
+    expect(await field.isLabelBound()).toBe(output.bound);
   });
 
   it.each([
-    { name: 'given spaces around the text, then they are kept', input: '  synthetic  ' },
-    { name: 'given a value longer than any limit, then it is not cut', input: 'a'.repeat(1000) },
-  ])('$name', async ({ input }) => {
+    {
+      name: 'given an email type, when it renders, then the input has its type, autocomplete and inputmode',
+      input: { type: 'email' as const },
+      output: { type: 'email', autocomplete: 'current-password', inputmode: 'text' },
+    },
+  ])('$name', async ({ input, output }) => {
+    // given / when
+    const { field } = await setup(input);
+    // then
+    expect(await field.inputType()).toBe(output.type);
+    expect(await field.attribute('autocomplete')).toBe(output.autocomplete);
+    expect(await field.attribute('inputmode')).toBe(output.inputmode);
+  });
+
+  it.each([
+    {
+      name: 'given spaces around the text, when typed, then they are kept',
+      input: '  synthetic  ',
+      output: null,
+    },
+    {
+      name: 'given a value longer than any limit, when typed, then it is not cut',
+      input: 'a'.repeat(1000),
+      output: null,
+    },
+  ])('$name', async ({ input, output }) => {
     // given
     const { host, field } = await setup();
     // when
@@ -95,30 +115,36 @@ describe('SspcTextField', () => {
     // then
     expect(host.control.value).toBe(input);
     expect(await field.value()).toBe(input);
-    expect(await field.attribute('maxlength')).toBeNull();
-  });
-
-  it.each([{ name: 'given a value set by the form control, then the input shows it and no attribute has it' }])('$name', async () => {
-    // given
-    const { host, field, root } = await setup();
-    // when
-    host.control.setValue('synthetic-secret');
-    // then
-    expect(await field.value()).toBe('synthetic-secret');
-    const attributes = Array.from(root.querySelectorAll('*')).flatMap((element) =>
-      Array.from(element.attributes).map((attribute) => attribute.value),
-    );
-    expect(attributes.filter((value) => value.includes('synthetic-secret'))).toEqual([]);
+    expect(await field.attribute('maxlength')).toBe(output);
   });
 
   it.each([
     {
-      name: 'given an invalid field with an error, then the input is marked and described',
+      name: 'given a form control, when it sets a value, then the input shows it and no attribute has it',
+      input: 'synthetic-secret',
+      output: [] as string[],
+    },
+  ])('$name', async ({ input, output }) => {
+    // given
+    const { host, field, root } = await setup();
+    // when
+    host.control.setValue(input);
+    // then
+    expect(await field.value()).toBe(input);
+    const attributes = Array.from(root.querySelectorAll('*')).flatMap((element) =>
+      Array.from(element.attributes).map((attribute) => attribute.value),
+    );
+    expect(attributes.filter((value) => value.includes(input))).toEqual(output);
+  });
+
+  it.each([
+    {
+      name: 'given an invalid field with an error, when the control is used, then the input is marked and described',
       input: true,
       output: { invalid: 'true', describedBy: 'pw-error' },
     },
     {
-      name: 'given a valid field, then the input is neither marked nor described',
+      name: 'given a valid field, when the control is used, then the input is neither marked nor described',
       input: false,
       output: { invalid: null, describedBy: null },
     },
@@ -132,12 +158,12 @@ describe('SspcTextField', () => {
 
   it.each([
     {
-      name: 'given the reveal control activated once, then the password is shown',
+      name: 'given the reveal control activated once, when the control is used, then the password is shown',
       input: 1,
       output: { type: 'text', pressed: true, label: 'Ocultar senha' },
     },
     {
-      name: 'given the reveal control activated twice, then it is a password again',
+      name: 'given the reveal control activated twice, when the control is used, then it is a password again',
       input: 2,
       output: { type: 'password', pressed: false, label: 'Mostrar senha' },
     },
@@ -157,20 +183,40 @@ describe('SspcTextField', () => {
   });
 
   it.each([
-    { name: 'given a text field marked revealable, then there is no control', input: 'text' },
-    { name: 'given an email field marked revealable, then there is no control', input: 'email' },
-  ] as const)('$name', async ({ input }) => {
+    {
+      name: 'given a text field marked revealable, when it renders, then there is no control',
+      input: 'text',
+      output: false,
+    },
+    {
+      name: 'given an email field marked revealable, when it renders, then there is no control',
+      input: 'email',
+      output: false,
+    },
+  ] as const)('$name', async ({ input, output }) => {
     // given / when
     const { field } = await setup({ type: input });
     // then
-    expect(await field.hasReveal()).toBe(false);
+    expect(await field.hasReveal()).toBe(output);
   });
 
   it.each([
-    { name: 'given focus leaves the input and control, then it is masked', input: 'leave' },
-    { name: 'given the app is hidden, then it is masked', input: 'hide' },
-    { name: 'given the page is restored, then it is masked', input: 'restore' },
-  ])('$name', async ({ input }) => {
+    {
+      name: 'given focus leaves the input and control, when the person looks away, then it is masked',
+      input: 'leave',
+      output: 'password',
+    },
+    {
+      name: 'given the app is hidden, when the person looks away, then it is masked',
+      input: 'hide',
+      output: 'password',
+    },
+    {
+      name: 'given the page is restored, when the person looks away, then it is masked',
+      input: 'restore',
+      output: 'password',
+    },
+  ])('$name', async ({ input, output }) => {
     // given
     const { fixture, field, root } = await setup({ value: 'synthetic' });
     await field.focus();
@@ -186,57 +232,97 @@ describe('SspcTextField', () => {
     }
     await fixture.whenStable();
     // then
-    expect(await field.inputType()).toBe('password');
+    expect(await field.inputType()).toBe(output);
     expect(await field.isRevealPressed()).toBe(false);
   });
 
-  it.each([{ name: 'given focus moves from the input to the control, then the password stays shown' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given a shown password, when focus moves from the input to the control, then it stays shown',
+      input: { value: 'synthetic' },
+      output: 'text',
+    },
+  ])('$name', async ({ input, output }) => {
     // given
-    const { field, root } = await setup({ value: 'synthetic' });
+    const { field, root } = await setup(input);
     await field.focus();
     await field.toggleReveal();
     // when
     root.querySelector<HTMLButtonElement>('.sspc-text-field__reveal')?.focus();
     // then
-    expect(await field.inputType()).toBe('text');
-  });
-
-  it.each([{ name: 'given a tag, then it is shown next to the label' }])('$name', async () => {
-    // given / when
-    const { field } = await setup({ tag: 'Privado' });
-    // then
-    expect(await field.tag()).toBe('Privado');
-  });
-
-  it.each([{ name: 'given a disabled control, then the input is disabled' }])('$name', async () => {
-    // given / when
-    const { field } = await setup({ disabled: true });
-    // then
-    expect(await field.isDisabled()).toBe(true);
-  });
-
-  it.each([{ name: 'given focus, then the input is focused' }])('$name', async () => {
-    // given
-    const { field } = await setup();
-    // when
-    await field.focus();
-    // then
-    expect(await field.isFocused()).toBe(true);
+    expect(await field.inputType()).toBe(output);
   });
 
   it.each([
-    { name: 'empty', input: {} },
-    { name: 'filled', input: { type: 'text' as const, value: 'Nome' } },
-    { name: 'invalid', input: { invalid: true } },
-    { name: 'disabled', input: { disabled: true } },
-    { name: 'password hidden', input: { value: 'synthetic' } },
-    { name: 'password shown', input: { value: 'synthetic' }, show: true },
-  ])('given the $name state, then axe finds no violation', async ({ input, show }) => {
-    // given
-    const { field, root } = await setup(input);
-    // when
-    if (show) await field.toggleReveal();
+    {
+      name: 'given a tag, when it renders, then the tag is shown next to the label',
+      input: { tag: 'Privado' },
+      output: 'Privado',
+    },
+  ])('$name', async ({ input, output }) => {
+    // given / when
+    const { field } = await setup(input);
     // then
-    await expectNoA11yViolations(root);
+    expect(await field.tag()).toBe(output);
   });
+
+  it.each([
+    {
+      name: 'given a disabled control, when it renders, then the input is disabled',
+      input: { disabled: true },
+      output: true,
+    },
+  ])('$name', async ({ input, output }) => {
+    // given / when
+    const { field } = await setup(input);
+    // then
+    expect(await field.isDisabled()).toBe(output);
+  });
+
+  it.each([
+    {
+      name: 'given an unfocused field, when it is focused, then the input has focus',
+      input: {},
+      output: true,
+    },
+  ])('$name', async ({ input, output }) => {
+    // given
+    const { field } = await setup(input);
+    // when
+    await field.focus();
+    // then
+    expect(await field.isFocused()).toBe(output);
+  });
+
+  it.each([
+    { name: 'given an empty field', input: { options: {} }, output: 'password' },
+    {
+      name: 'given a filled field',
+      input: { options: { type: 'text' as const, value: 'Nome' } },
+      output: 'text',
+    },
+    { name: 'given an invalid field', input: { options: { invalid: true } }, output: 'password' },
+    { name: 'given a disabled field', input: { options: { disabled: true } }, output: 'password' },
+    {
+      name: 'given a hidden password',
+      input: { options: { value: 'synthetic' } },
+      output: 'password',
+    },
+    {
+      name: 'given a shown password',
+      input: { options: { value: 'synthetic' }, show: true },
+      output: 'text',
+    },
+  ])(
+    '$name, when it renders, then axe finds no violation',
+    async ({ input: { options, show }, output }) => {
+      // given
+      const { field, root } = await setup(options);
+      // when
+      if (show) await field.toggleReveal();
+      // then
+      expect(await field.inputType()).toBe(output);
+      await expectNoA11yViolations(root);
+    },
+  );
 });

@@ -72,15 +72,15 @@ describe('App shell', () => {
   it.each([
     {
       name: 'given an insecure origin, when the shell renders, then the banner slot shows the HTTPS notice with tone error, no action and no close control',
-      secure: false,
-      banner: { text: INSECURE_MESSAGE, tone: 'error', hasButton: false },
+      input: false,
+      output: { text: INSECURE_MESSAGE, tone: 'error', hasButton: false },
     },
     {
       name: 'given a secure origin, when the shell renders, then no banner is shown',
-      secure: true,
-      banner: null,
+      input: true,
+      output: null,
     },
-  ])('$name', async ({ secure, banner }) => {
+  ])('$name', async ({ input: secure, output: banner }) => {
     // given / when
     const { fixture } = await setup('/', true, secure);
     // then
@@ -95,20 +95,34 @@ describe('App shell', () => {
     expect(shown?.querySelector('button') !== null).toBe(banner.hasButton);
   });
 
-  it.each([{ name: 'given the shell starts, when it renders, then it makes no network request (offline start, FR-005)' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given the shell starts, when it renders, then it makes no network request (offline start, FR-005)',
+      input: '/',
+      output: 0,
+    },
+  ])('$name', async ({ input, output }) => {
     // given
     const fetchSpy = vi.fn();
     vi.stubGlobal('fetch', fetchSpy);
     // when
-    await setup('/', true, true);
+    await setup(input, true, true);
     // then
-    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(fetchSpy).toHaveBeenCalledTimes(output);
   });
 
   it.each([
-    { name: 'given the device is online, then the connection chip reads Conectado', url: '/', online: true, chip: 'Conectado' },
-    { name: 'given the device is offline, then the connection chip reads Sem conexão', url: '/', online: false, chip: 'Sem conexão' },
-  ])('$name', async ({ url, online, chip }) => {
+    {
+      name: 'given the device is online, when the shell renders, then the connection chip reads Conectado',
+      input: { url: '/', online: true },
+      output: 'Conectado',
+    },
+    {
+      name: 'given the device is offline, when the shell renders, then the connection chip reads Sem conexão',
+      input: { url: '/', online: false },
+      output: 'Sem conexão',
+    },
+  ])('$name', async ({ input: { url, online }, output: chip }) => {
     // given / when
     const { chipText } = await setup(url, online);
     // then
@@ -116,48 +130,80 @@ describe('App shell', () => {
   });
 
   it.each([
-    { name: 'given the home route, then the connection chip is visible (US4 scenario 7)', url: '/' },
-    { name: 'given the about route, then the connection chip is visible (US4 scenario 7)', url: '/sobre' },
-  ])('$name', async ({ url }) => {
+    {
+      name: 'given the home route, when the shell renders, then the connection chip is visible (US4 scenario 7)',
+      input: '/',
+      output: 'Conectado',
+    },
+    {
+      name: 'given the about route, when the shell renders, then the connection chip is visible (US4 scenario 7)',
+      input: '/sobre',
+      output: 'Conectado',
+    },
+  ])('$name', async ({ input: url, output }) => {
     // given / when
     const { fixture } = await setup(url, true);
     // then
     const chip = fixture.nativeElement.querySelector('sspc-status-chip') as HTMLElement | null;
     expect(chip).not.toBeNull();
-    expect(chip?.textContent?.trim()).toContain('Conectado');
+    expect(chip?.textContent?.trim()).toContain(output);
   });
 
   it.each([
-    { name: 'given the home route, then the title is Início and there is no back control', url: '/', title: 'Início', back: false },
-    { name: 'given the about route, then the title is Sobre and the back control is shown', url: '/sobre', title: 'Sobre', back: true },
-  ])('$name', async ({ url, title, back }) => {
+    {
+      name: 'given the home route, when the shell renders, then the title is Início and there is no back control',
+      input: '/',
+      title: 'Início',
+      back: false,
+      output: { title: 'Início', back: false },
+    },
+    {
+      name: 'given the about route, when the shell renders, then the title is Sobre and the back control is shown',
+      input: '/sobre',
+      title: 'Sobre',
+      back: true,
+      output: { title: 'Sobre', back: true },
+    },
+  ])('$name', async ({ input: url, output }) => {
     // given / when
     const { appBar } = await setup(url, true);
     // then
-    expect(await appBar.heading()).toBe(title);
-    expect(await appBar.hasBack()).toBe(back);
+    expect(await appBar.heading()).toBe(output.title);
+    expect(await appBar.hasBack()).toBe(output.back);
   });
 
-  it.each([{ name: 'given the home route, when the Perfil tab is selected, then the router goes to /sobre' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given the home route, when the Perfil tab is selected, then the router goes to /sobre',
+      input: 'Perfil',
+      output: { url: '/sobre', tab: 'Perfil' },
+    },
+  ])('$name', async ({ input, output }) => {
     // given
     const { fixture, router, tabs } = await setup('/', true);
     // when
-    await tabs.clickItem('Perfil');
+    await tabs.clickItem(input);
     await fixture.whenStable();
     fixture.detectChanges();
     // then
-    expect(router.url).toBe('/sobre');
-    expect(await tabs.currentLabel()).toBe('Perfil');
+    expect(router.url).toBe(output.url);
+    expect(await tabs.currentLabel()).toBe(output.tab);
   });
 
-  it.each([{ name: 'given the about route, when the back control is pressed, then the router goes to home' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given the about route, when the back control is pressed, then the router goes to home',
+      input: '/sobre',
+      output: '/',
+    },
+  ])('$name', async ({ input, output }) => {
     // given
-    const { fixture, router, appBar } = await setup('/sobre', true);
+    const { fixture, router, appBar } = await setup(input, true);
     // when
     await appBar.clickBack();
     await fixture.whenStable();
     // then
-    expect(router.url).toBe('/');
+    expect(router.url).toBe(output);
   });
 });
 
@@ -202,46 +248,55 @@ describe('App update flow', () => {
     vi.unstubAllGlobals();
   });
 
-  it.each([{ name: 'given a new version is ready, then the info banner shows Nova versão disponível with one action Atualizar and no close control' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given a running app, when a new version is ready, then the info banner offers one action Atualizar and no close control',
+      input: '[data-slot="banner"] sspc-banner[data-tone="info"]',
+      output: { text: 'Nova versão disponível', buttons: ['Atualizar'] },
+    },
+  ])('$name', async ({ input, output }) => {
     // given
     const { root, swUpdate, flush } = await setupUpdate();
     // when
     swUpdate.emitVersionReady();
     await flush();
     // then
-    const banner = root.querySelector('[data-slot="banner"] sspc-banner[data-tone="info"]') as HTMLElement | null;
-    expect(banner?.textContent).toContain('Nova versão disponível');
+    const banner = root.querySelector(input) as HTMLElement | null;
+    expect(banner?.textContent).toContain(output.text);
     const buttons = banner?.querySelectorAll('button') ?? [];
-    expect(buttons.length).toBe(1);
-    expect(buttons[0].textContent?.trim()).toBe('Atualizar');
+    expect(Array.from(buttons, (button) => button.textContent?.trim())).toEqual(output.buttons);
   });
 
-  it.each([{ name: 'given the banner is shown, when the route changes, then it stays on screen' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given the banner is shown, when the route changes, then it stays on screen',
+      input: '/sobre',
+      output: '[data-slot="banner"] sspc-banner[data-tone="info"]',
+    },
+  ])('$name', async ({ input, output }) => {
     // given
     const { root, router, swUpdate, flush } = await setupUpdate();
     swUpdate.emitVersionReady();
     await flush();
     // when
-    await router.navigateByUrl('/sobre');
+    await router.navigateByUrl(input);
     await flush();
     // then
-    expect(root.querySelector('[data-slot="banner"] sspc-banner[data-tone="info"]')).not.toBeNull();
+    expect(root.querySelector(output)).not.toBeNull();
   });
 
   it.each([
     {
       name: 'given no unsaved text, when Atualizar is tapped, then no dialog opens and the page reloads',
-      unsaved: false,
-      dialog: false,
-      reloads: true,
+      input: false,
+      output: { dialog: false, reloads: true },
     },
     {
       name: 'given unsaved text, when Atualizar is tapped, then the dialog opens with Atualizar agora and Agora não',
-      unsaved: true,
-      dialog: true,
-      reloads: false,
+      input: true,
+      output: { dialog: true, reloads: false },
     },
-  ])('$name', async ({ unsaved, dialog, reloads }) => {
+  ])('$name', async ({ input: unsaved, output: { dialog, reloads } }) => {
     // given
     const { root, swUpdate, reload, flush } = await setupUpdate({ unsaved });
     swUpdate.emitVersionReady();
@@ -254,7 +309,13 @@ describe('App update flow', () => {
     expect(reload.mock.calls.length > 0).toBe(reloads);
   });
 
-  it.each([{ name: 'given the dialog is open, when Agora não is chosen, then the dialog closes, the banner stays and the text is kept' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given the dialog is open, when Agora não is chosen, then the dialog closes, the banner stays and the text is kept',
+      input: 'Agora não',
+      output: { dialog: false, banner: true, dirty: true },
+    },
+  ])('$name', async ({ input, output }) => {
     // given
     const { root, swUpdate, dirty, flush } = await setupUpdate({ unsaved: true });
     swUpdate.emitVersionReady();
@@ -262,18 +323,26 @@ describe('App update flow', () => {
     buttonWithText(root, 'Atualizar')?.click();
     await flush();
     // when
-    buttonWithText(root, 'Agora não')?.click();
+    buttonWithText(root, input)?.click();
     await flush();
     // then
-    expect(root.querySelector('[role="alertdialog"]')).toBeNull();
-    expect(root.querySelector('[data-slot="banner"] sspc-banner[data-tone="info"]')).not.toBeNull();
-    expect(dirty()).toBe(true);
+    expect(root.querySelector('[role="alertdialog"]') !== null).toBe(output.dialog);
+    expect(root.querySelector('[data-slot="banner"] sspc-banner[data-tone="info"]') !== null).toBe(
+      output.banner,
+    );
+    expect(dirty()).toBe(output.dirty);
   });
 
-  it.each([{ name: 'given the update fails, then the error banner shows the failure copy with Tentar de novo' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given a failing activation, when the update is applied, then the error banner offers Tentar de novo',
+      input: 'reject' as const,
+      output: { text: 'Não foi possível atualizar. Tente de novo.', action: 'Tentar de novo' },
+    },
+  ])('$name', async ({ input, output }) => {
     // given
     const { root, swUpdate, flush } = await setupUpdate();
-    swUpdate.activateResult = 'reject';
+    swUpdate.activateResult = input;
     swUpdate.emitVersionReady();
     await flush();
     // when
@@ -281,9 +350,11 @@ describe('App update flow', () => {
     await flush();
     await flush();
     // then
-    const banner = root.querySelector('[data-slot="banner"] sspc-banner[data-tone="error"]') as HTMLElement | null;
-    expect(banner?.textContent).toContain('Não foi possível atualizar. Tente de novo.');
-    expect(buttonWithText(root, 'Tentar de novo')).toBeDefined();
+    const banner = root.querySelector(
+      '[data-slot="banner"] sspc-banner[data-tone="error"]',
+    ) as HTMLElement | null;
+    expect(banner?.textContent).toContain(output.text);
+    expect(buttonWithText(root, output.action)).toBeDefined();
   });
 });
 
@@ -322,17 +393,17 @@ describe('App bare shell', () => {
 
   it.each([
     {
-      name: 'given the bare sign-in route, then no app bar, tab bar or chip is rendered',
+      name: 'given the bare sign-in route, when the shell renders, then no app bar, tab bar or chip is rendered',
       input: { url: '/entrar', status: 'unauthenticated' as AuthStatus },
       output: { chrome: false, outlet: true },
     },
     {
-      name: 'given the local read is pending, then the shell is neutral',
+      name: 'given the local read is pending, when the shell renders, then the shell is neutral',
       input: { url: '/', status: 'restoring' as AuthStatus },
       output: { chrome: false, outlet: false },
     },
     {
-      name: 'given a private route, then the bars and chip are rendered',
+      name: 'given a private route, when the shell renders, then the bars and chip are rendered',
       input: { url: '/', status: 'authenticated' as AuthStatus },
       output: { chrome: true, outlet: true },
     },
@@ -347,22 +418,34 @@ describe('App bare shell', () => {
     expect(has('[data-slot="banner"]')).toBe(true);
   });
 
-  it.each([{ name: 'given the bare route, when a new version is ready, then its banner still shows' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given the bare route, when a new version is ready, then its banner still shows',
+      input: '/entrar',
+      output: true,
+    },
+  ])('$name', async ({ input, output }) => {
     // given
-    const { fixture, swUpdate, has } = await render('/entrar', 'unauthenticated');
+    const { fixture, swUpdate, has } = await render(input, 'unauthenticated');
     // when
     swUpdate.emitVersionReady();
     await fixture.whenStable();
     fixture.detectChanges();
     // then
-    expect(has('[data-slot="banner"] sspc-banner')).toBe(true);
+    expect(has('[data-slot="banner"] sspc-banner')).toBe(output);
   });
 
-  it.each([{ name: 'given an insecure origin on the sign-in route, then the page owns the only notice' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given an insecure origin, when the sign-in route renders, then the page owns the only notice',
+      input: '/entrar',
+      output: false,
+    },
+  ])('$name', async ({ input, output }) => {
     // given / when
-    const { has } = await render('/entrar', 'unauthenticated', false);
+    const { has } = await render(input, 'unauthenticated', false);
     // then
-    expect(has('[data-slot="banner"] sspc-banner')).toBe(false);
+    expect(has('[data-slot="banner"] sspc-banner')).toBe(output);
   });
 });
 
@@ -378,65 +461,68 @@ describe('App offline start', () => {
   });
 
   it.each([
-    { name: 'given the server answers', input: { online: true, server: 200 } },
-    { name: 'given the server fails', input: { online: true, server: 500 } },
-    { name: 'given the server times out', input: { online: true, server: 'timeout' } },
-    { name: 'given the device is offline', input: { online: false, server: null } },
-  ])('$name, then "Início" is shown before any request', async ({ input }) => {
-    // given
-    await db().meta.put({ key: 'user', value: me });
-    const connectivity = new FakeConnectivity(input.online);
-    const shownAtRequest: boolean[] = [];
-    const rendered: { root?: HTMLElement } = {};
-    const home = () => rendered.root?.querySelector('sspc-home-page') != null;
-    const watch: HttpInterceptorFn = (request, next) => {
-      shownAtRequest.push(home());
-      return next(request);
-    };
-    TestBed.configureTestingModule({
-      imports: [App],
-      providers: [
-        provideRouter(routes),
-        provideLocationMocks(),
-        provideHttpClient(withInterceptors([watch])),
-        provideHttpClientTesting(),
-        { provide: SwUpdate, useValue: new FakeSwUpdate() },
-        { provide: RELOAD_PAGE, useValue: vi.fn() },
-        { provide: SSPC_DB, useFactory: db },
-        { provide: Connectivity, useValue: connectivity },
-        { provide: SecureContext, useValue: new FakeSecureContext() },
-      ],
-    });
-    const fixture = TestBed.createComponent(App);
-    const root = fixture.nativeElement as HTMLElement;
-    rendered.root = root;
-    const router = TestBed.inject(Router);
-    const http = TestBed.inject(HttpTestingController);
-    // when
-    await router.navigateByUrl('/');
-    await vi.waitFor(() => {
+    { name: 'given the server answers', input: { online: true, server: 200 }, output: '/' },
+    { name: 'given the server fails', input: { online: true, server: 500 }, output: '/' },
+    { name: 'given the server times out', input: { online: true, server: 'timeout' }, output: '/' },
+    { name: 'given the device is offline', input: { online: false, server: null }, output: '/' },
+  ])(
+    '$name, when the app opens, then "Início" is shown before any request',
+    async ({ input, output }) => {
+      // given
+      await db().meta.put({ key: 'user', value: me });
+      const connectivity = new FakeConnectivity(input.online);
+      const shownAtRequest: boolean[] = [];
+      const rendered: { root?: HTMLElement } = {};
+      const home = () => rendered.root?.querySelector('sspc-home-page') != null;
+      const watch: HttpInterceptorFn = (request, next) => {
+        shownAtRequest.push(home());
+        return next(request);
+      };
+      TestBed.configureTestingModule({
+        imports: [App],
+        providers: [
+          provideRouter(routes),
+          provideLocationMocks(),
+          provideHttpClient(withInterceptors([watch])),
+          provideHttpClientTesting(),
+          { provide: SwUpdate, useValue: new FakeSwUpdate() },
+          { provide: RELOAD_PAGE, useValue: vi.fn() },
+          { provide: SSPC_DB, useFactory: db },
+          { provide: Connectivity, useValue: connectivity },
+          { provide: SecureContext, useValue: new FakeSecureContext() },
+        ],
+      });
+      const fixture = TestBed.createComponent(App);
+      const root = fixture.nativeElement as HTMLElement;
+      rendered.root = root;
+      const router = TestBed.inject(Router);
+      const http = TestBed.inject(HttpTestingController);
+      // when
+      await router.navigateByUrl('/');
+      await vi.waitFor(() => {
+        fixture.detectChanges();
+        expect(home()).toBe(true);
+        expect(shownAtRequest.length).toBe(input.online ? 1 : 0);
+      });
+      if (input.server === 200) http.expectOne('/api/v1/me').flush(me);
+      if (input.server === 500) {
+        http.expectOne('/api/v1/me').flush(null, { status: 500, statusText: 'x' });
+      }
+      if (!input.online) {
+        connectivity.setOnline(true);
+        window.dispatchEvent(new Event('online'));
+        await vi.waitFor(() => http.expectOne('/api/v1/me').flush(me));
+      }
+      await fixture.whenStable();
       fixture.detectChanges();
+      // then
+      expect(shownAtRequest).not.toContain(false);
+      expect(router.url).toBe(output);
       expect(home()).toBe(true);
-      expect(shownAtRequest.length).toBe(input.online ? 1 : 0);
-    });
-    if (input.server === 200) http.expectOne('/api/v1/me').flush(me);
-    if (input.server === 500) {
-      http.expectOne('/api/v1/me').flush(null, { status: 500, statusText: 'x' });
-    }
-    if (!input.online) {
-      connectivity.setOnline(true);
-      window.dispatchEvent(new Event('online'));
-      await vi.waitFor(() => http.expectOne('/api/v1/me').flush(me));
-    }
-    await fixture.whenStable();
-    fixture.detectChanges();
-    // then
-    expect(shownAtRequest).not.toContain(false);
-    expect(router.url).toBe('/');
-    expect(home()).toBe(true);
-    expect(root.querySelector('[data-slot="banner"] sspc-banner')).toBeNull();
-    expect(root.querySelector('sspc-login')).toBeNull();
-  });
+      expect(root.querySelector('[data-slot="banner"] sspc-banner')).toBeNull();
+      expect(root.querySelector('sspc-login')).toBeNull();
+    },
+  );
 });
 
 // A session end that cannot save yet keeps the screen and says so (FR-016a).
@@ -472,17 +558,17 @@ describe('App blocked session end', () => {
 
   it.each([
     {
-      name: 'given a blocked session end, then an info banner offers a retry',
+      name: 'given a blocked session end, when the session ends, then an info banner offers a retry',
       input: { blocked: true, ending: true },
       output: true,
     },
     {
-      name: 'given a blocked sign-out, then the shell shows no banner',
+      name: 'given a blocked sign-out, when the session ends, then the shell shows no banner',
       input: { blocked: true, ending: false },
       output: false,
     },
     {
-      name: 'given a session end that is not blocked, then there is no banner',
+      name: 'given a session end that is not blocked, when the session ends, then there is no banner',
       input: { blocked: false, ending: true },
       output: false,
     },
@@ -504,9 +590,17 @@ describe('App blocked session end', () => {
   });
 
   it.each([
-    { name: 'given a screen could not be left, then a banner offers to try again', input: false },
-    { name: 'given the session end banner is showing, then only that one shows', input: true },
-  ])('$name', async ({ input }) => {
+    {
+      name: 'given a screen could not be left, when the shell renders, then a banner offers to try again',
+      input: false,
+      output: 1,
+    },
+    {
+      name: 'given the session end banner is showing, when the shell renders, then only that one shows',
+      input: true,
+      output: 0,
+    },
+  ])('$name', async ({ input, output }) => {
     // given
     const { auth, root, banner, settle } = await render();
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
@@ -520,20 +614,26 @@ describe('App blocked session end', () => {
     expect(banner()?.textContent).toContain(MESSAGE);
     await expectNoA11yViolations(banner() as HTMLElement);
     banner()?.querySelector('button')?.click();
-    expect(navigate).toHaveBeenCalledTimes(input ? 0 : 1);
+    expect(navigate).toHaveBeenCalledTimes(output);
   });
 
-  it.each([{ name: 'given the save succeeds, then the banner goes away' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given a blocked session end, when the save succeeds, then the banner goes away',
+      input: [true, false],
+      output: null,
+    },
+  ])('$name', async ({ input, output }) => {
     // given
     const { auth, banner, settle } = await render();
-    auth.saveBlocked.set(true);
+    auth.saveBlocked.set(input[0]);
     auth.ending.set(true);
     await settle();
     // when
-    auth.saveBlocked.set(false);
+    auth.saveBlocked.set(input[1]);
     await settle();
     // then
-    expect(banner()).toBeNull();
+    expect(banner()).toBe(output);
   });
 });
 
@@ -578,35 +678,47 @@ describe('App session end', () => {
     return { fixture, root, router, http, answer, shows };
   }
 
-  it.each([{ name: 'given the server says 401, then sign-in shows once, explains and has the email' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given a saved person, when the server says 401, then sign-in shows once, explains and has the email',
+      input: 401,
+      output: { url: '/entrar', banners: 1, text: 'Sua sessão terminou.', email: me.email },
+    },
+  ])('$name', async ({ input, output }) => {
     // given
     const { root, router, answer, shows } = await launch(true);
     void router.navigateByUrl('/sobre');
     // when
-    await answer(401);
+    await answer(input);
     // then
     await shows('sspc-login');
     await shows('[data-slot="login-banner"] sspc-banner');
-    expect(router.url).toBe('/entrar');
-    expect(root.querySelectorAll('sspc-banner')).toHaveLength(1);
-    expect(root.textContent).toContain('Sua sessão terminou.');
+    expect(router.url).toBe(output.url);
+    expect(root.querySelectorAll('sspc-banner')).toHaveLength(output.banners);
+    expect(root.textContent).toContain(output.text);
     expect(root.querySelector<HTMLInputElement>('input[autocomplete="username"]')?.value).toBe(
-      me.email,
+      output.email,
     );
     expect(root.textContent).not.toContain(me.name);
     expect((await db().meta.get('user'))?.value).toBeUndefined();
   });
 
-  it.each([{ name: 'given nothing saved, then private data shows only for what /me establishes' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given nothing saved, when /me answers, then private data shows only for what it establishes',
+      input: me,
+      output: me.name,
+    },
+  ])('$name', async ({ input, output }) => {
     // given
     const { root, router, answer, shows } = await launch(false);
     void router.navigateByUrl('/sobre');
-    expect(root.textContent).not.toContain(me.name);
+    expect(root.textContent).not.toContain(output);
     // when
-    await answer(200, me);
+    await answer(200, input);
     // then
     await shows('sspc-about-page');
-    expect(root.textContent).toContain(me.name);
+    expect(root.textContent).toContain(output);
   });
 });
 
@@ -697,18 +809,21 @@ describe('App update banners', () => {
       input: { state: 'ready' as const, forced: false, blocked: true },
       output: { tone: 'info', message: BLOCKED, action: RETRY, ...idle },
     },
-  ])('$name, then one banner shows on the bare screen and the others', async ({ input, output }) => {
-    for (const url of ['/entrar', '/sobre']) {
-      // given
-      const { update, shown } = await open(url);
-      // when
-      update.forced.set(input.forced);
-      update.state.set(input.state);
-      update.saveBlocked.set(input.blocked);
-      // then
-      expect(await shown()).toEqual([output]);
-    }
-  });
+  ])(
+    '$name, when the shell renders, then one banner shows on the bare screen and the others',
+    async ({ input, output }) => {
+      for (const url of ['/entrar', '/sobre']) {
+        // given
+        const { update, shown } = await open(url);
+        // when
+        update.forced.set(input.forced);
+        update.state.set(input.state);
+        update.saveBlocked.set(input.blocked);
+        // then
+        expect(await shown()).toEqual([output]);
+      }
+    },
+  );
 
   it.each([
     { name: 'given a failed forced update', input: { forced: true, blocked: false }, output: 'retry' },
@@ -728,16 +843,22 @@ describe('App update banners', () => {
     expect(update.tap).toHaveBeenCalledTimes(output === 'tap' ? 1 : 0);
   });
 
-  it.each([{ name: 'given both a session end and an update blocked on a save, then one banner shows' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given a blocked session end, when a required update is blocked too, then one banner shows',
+      input: 'forcing' as const,
+      output: 1,
+    },
+  ])('$name', async ({ input, output }) => {
     // given
     const { update, auth, shown } = await open('/sobre');
     auth.saveBlocked.set(true);
     auth.ending.set(true);
     // when
     update.forced.set(true);
-    update.state.set('forcing');
+    update.state.set(input);
     update.saveBlocked.set(true);
     // then
-    expect(await shown()).toHaveLength(1);
+    expect(await shown()).toHaveLength(output);
   });
 });

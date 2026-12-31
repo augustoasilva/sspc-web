@@ -13,7 +13,7 @@ import { AppVersion } from './app-version';
 import { Auth } from './auth/auth';
 import { Connectivity } from './connectivity';
 import { TypingPause } from './typing-pause';
-import { UnsavedWork } from './unsaved-work';
+import { UnsavedSource, UnsavedWork } from './unsaved-work';
 
 export type UpdateState =
   'idle' | 'ready' | 'confirming' | 'applying' | 'forcing' | 'failed' | 'failed-no-newer';
@@ -136,7 +136,7 @@ export class AppUpdate {
         this.state.set('ready');
         return;
       }
-      this.apply();
+      this.apply(new Set(blocked.map(({ source }) => source)));
     });
   }
 
@@ -145,17 +145,37 @@ export class AppUpdate {
     if (this.state() === 'confirming') this.state.set('ready');
   }
 
-  private apply(): void {
+  // `warned` are the fields with no save routine whose loss the person has accepted.
+  private apply(warned: ReadonlySet<UnsavedSource> = new Set()): void {
     this.state.set('applying');
     // A `426` that arrived meanwhile owns the restart, which waits for the text to be saved.
     this.swUpdate.activateUpdate().then(
-      () => {
-        if (!this.forced()) this.reload();
-      },
+      () => void this.reloadWhenSaved(warned),
       () => {
         if (!this.forced()) this.state.set('failed');
       },
     );
+  }
+
+  // Text typed while the version was being activated is saved, or asked about, first. A forced
+  // update that arrived meanwhile owns the restart.
+  private async reloadWhenSaved(warned: ReadonlySet<UnsavedSource>): Promise<void> {
+    if (this.forced()) return;
+    if (this.unsaved.hasUnsaved()) {
+      await this.typingPause.idle();
+      const blocked = await this.unsaved.flushAll();
+      if (this.forced()) return;
+      if (blocked.some(({ reason }) => reason === 'save-failed')) {
+        this.saveBlocked.set(true);
+        this.state.set('ready');
+        return;
+      }
+      if (blocked.some(({ source }) => !warned.has(source))) {
+        this.state.set('confirming');
+        return;
+      }
+    }
+    this.reload();
   }
 
   // The server answered `426`: update without asking. Calls made meanwhile share the one run.

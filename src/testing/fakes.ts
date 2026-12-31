@@ -260,6 +260,12 @@ export class FakeAuth {
   // What the next recheck answers; false keeps a restored page covered.
   recheckSafe = true;
 
+  signOutsElsewhere = 0;
+
+  noteSignOutElsewhere(): void {
+    this.signOutsElsewhere += 1;
+  }
+
   recheck(): Promise<boolean> {
     this.recheckCalls += 1;
     return Promise.resolve(this.recheckSafe);

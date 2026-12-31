@@ -13,7 +13,9 @@ export const DRAFT_DELAY_MS = 300;
 class Draft {
   readonly text = signal('');
   private readonly saved = signal('');
-  readonly dirty = computed(() => this.text() !== this.saved());
+  // A write still under way may replace what `saved` says, so it counts as unsaved too.
+  private readonly writing = signal(0);
+  readonly dirty = computed(() => this.writing() > 0 || this.text() !== this.saved());
   private owner: string | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private writes: Promise<void> = Promise.resolve();
@@ -42,7 +44,8 @@ class Draft {
       else await this.db.outbox.delete(id);
       if (owner === this.owner) this.saved.set(text);
     };
-    const next = this.writes.then(write);
+    this.writing.update((count) => count + 1);
+    const next = this.writes.then(write).finally(() => this.writing.update((count) => count - 1));
     this.writes = next.catch(() => undefined);
     return next;
   }
@@ -57,7 +60,7 @@ class Draft {
     if (owner === null) return;
     const row = await this.db.outbox.get(`${this.id}:${owner}`);
     const text = typeof row?.['text'] === 'string' ? row['text'] : '';
-    if (owner !== this.owner || this.dirty()) return;
+    if (owner !== this.owner || this.text() !== this.saved()) return;
     this.text.set(text);
     this.saved.set(text);
   }

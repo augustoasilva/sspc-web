@@ -102,8 +102,11 @@ Changes of person and of screen:
 
 - A `200` from `/me` naming another account than the one shown waits for a typing pause and a durable save under the outgoing account before the saved identity or any draft changes.
 - A background `200` that signs a guest in while `/entrar` shows goes to the validated `returnTo` or `/`, unless a sign-in was submitted meanwhile.
-- Leaving a private screen saves dirty sources first. It is refused when a save fails, while the session is ending, and, after a `426`, while any text is unsaved; the shell then offers a retry.
-- A restored page stays hidden until the saved identity has been read and no transition is pending; a failed read is retried.
+- Leaving a private screen saves dirty sources first. It is refused while any text cannot be saved (a failed save or no save routine) and while the session is ending; the shell then offers a retry. The accepted warning applies only to the reload of an optional update, which saves again after activation and before reloading.
+- After the logout `204`, the saved identity is removed first; text typed meanwhile is then saved under its writer, with a retry that sends no second logout, before sign-in shows.
+- An account change that waited for a save reads the saved copy again. A sign-out or newer account from another view wins over the answer that started it.
+- Sign-in opened with nothing saved asks `/me` once when online, without delaying the screen.
+- A restored page stays hidden until the saved identity has been read and no transition is pending; a failed read is retried, also after a message from another view. A blocked save leaves the page hidden except the banner that offers the retry.
 - Sign-in, sign-out and identity requests refuse redirects; sign-in needs `204` and identity `200`.
 
 Before submitting sign-out, flush each dirty source under FR-016a. If blocked, keep the text and allow retry. On sign-out, propagate the cleared local auth state to other open app views. Hide private content before freezing a page and recheck auth state on restoration.

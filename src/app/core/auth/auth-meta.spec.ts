@@ -25,7 +25,7 @@ describe('AuthMeta', () => {
 
   it.each([
     {
-      name: 'given one millisecond before 24 hours, then the email and return path are read',
+      name: 'given one millisecond before 24 hours, when records are read, then the email and return path are read',
       input: PREFILL_TTL_MS - 1,
       output: {
         lastEmail: { email: user.email, expiresAt: START + PREFILL_TTL_MS },
@@ -34,7 +34,7 @@ describe('AuthMeta', () => {
       },
     },
     {
-      name: 'given exactly 24 hours, then both are absent and deleted on read',
+      name: 'given exactly 24 hours, when records are read, then both are absent and deleted on read',
       input: PREFILL_TTL_MS,
       output: { lastEmail: null, returnTo: null, keys: [] as string[] },
     },
@@ -54,12 +54,12 @@ describe('AuthMeta', () => {
 
   it.each([
     {
-      name: 'given expired records at launch, then they are deleted without being read',
+      name: 'given expired records at launch, when stale records are expired, then they are deleted without being read',
       input: PREFILL_TTL_MS,
       output: ['user'],
     },
     {
-      name: 'given records still valid at launch, then they are kept',
+      name: 'given records still valid at launch, when stale records are expired, then they are kept',
       input: PREFILL_TTL_MS - 1,
       output: ['lastEmail', 'returnTo', 'user'],
     },
@@ -87,7 +87,7 @@ describe('AuthMeta', () => {
       output: '/sobre',
     },
     {
-      name: 'given a guarded redirect with no owner, then it does not expire',
+      name: 'given a guarded redirect with no owner, when the path is read, then it does not expire',
       input: { savedFor: undefined, askedBy: 'u2', after: PREFILL_TTL_MS },
       output: '/sobre',
     },
@@ -102,25 +102,51 @@ describe('AuthMeta', () => {
   });
 
   it.each([
-    { name: 'given an external path, then it is not stored', input: '//evil.example' },
-    { name: 'given the guest route, then it is not stored', input: '/entrar' },
-  ])('$name', async ({ input }) => {
+    {
+      name: 'given an external path, when a path is saved, then it is not stored',
+      input: '//evil.example',
+      output: [] as string[],
+    },
+    {
+      name: 'given the guest route, when a path is saved, then it is not stored',
+      input: '/entrar',
+      output: [] as string[],
+    },
+  ])('$name', async ({ input, output }) => {
     // given / when
     await meta.saveReturnTo(input);
     // then
-    expect(await keys()).toEqual([]);
+    expect(await keys()).toEqual(output);
   });
 
   it.each([
-    { name: 'given a user with no id', input: { key: 'user', value: { name: 'x', email: 'y' } } },
-    { name: 'given a user that is a string', input: { key: 'user', value: 'nome' } },
-    { name: 'given an email with no expiry', input: { key: 'lastEmail', value: { email: 'a@b' } } },
-    { name: 'given an unsafe return path', input: { key: 'returnTo', value: { path: '//x' } } },
+    {
+      name: 'given a user with no id',
+      input: { key: 'user', value: { name: 'x', email: 'y' } },
+      output: null,
+    },
+    {
+      name: 'given a user with an empty id',
+      input: { key: 'user', value: { id: '', name: 'x', email: 'y' } },
+      output: null,
+    },
+    { name: 'given a user that is a string', input: { key: 'user', value: 'nome' }, output: null },
+    {
+      name: 'given an email with no expiry',
+      input: { key: 'lastEmail', value: { email: 'a@b' } },
+      output: null,
+    },
+    {
+      name: 'given an unsafe return path',
+      input: { key: 'returnTo', value: { path: '//x' } },
+      output: null,
+    },
     {
       name: 'given an owned return path with no expiry',
       input: { key: 'returnTo', value: { path: '/sobre', ownerId: 'u1' } },
+      output: null,
     },
-  ])('$name, then the record reads as absent', async ({ input }) => {
+  ])('$name, when it is read, then the record reads as absent', async ({ input, output }) => {
     // given
     await db().meta.put(input);
     // when
@@ -130,37 +156,53 @@ describe('AuthMeta', () => {
       returnTo: () => meta.readReturnTo('u1'),
     }[input.key as 'user' | 'lastEmail' | 'returnTo'];
     // then
-    expect(await read()).toBeNull();
+    expect(await read()).toBe(output);
   });
 
-  it.each([{ name: 'given extra fields on the identity, when saved, then only id, name and email are kept' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given extra fields on the identity, when it is saved, then only id, name and email are kept',
+      input: { ...user, password: 'synthetic', token: 'synthetic' },
+      output: user,
+    },
+  ])('$name', async ({ input, output }) => {
     // given
-    const response = { ...user, password: 'synthetic', token: 'synthetic' };
+    const response = input;
     // when
     await meta.saveUser(response);
     // then
-    expect((await db().meta.get('user'))?.value).toEqual(user);
-    expect(await meta.readUser()).toEqual(user);
+    expect((await db().meta.get('user'))?.value).toEqual(output);
+    expect(await meta.readUser()).toEqual(output);
     expect(await keys()).toEqual(['user']);
   });
 
-  it.each([{ name: 'given every record, when each is removed, then nothing is left' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given every record, when each is removed, then nothing is left',
+      input: '/sobre',
+      output: [] as string[],
+    },
+  ])('$name', async ({ input, output }) => {
     // given
     await meta.saveUser(user);
     await meta.saveLastEmail(user.email);
-    await meta.saveReturnTo('/sobre');
+    await meta.saveReturnTo(input);
     // when
     await meta.removeUser();
     await meta.removeLastEmail();
     await meta.removeReturnTo();
     // then
-    expect(await keys()).toEqual([]);
+    expect(await keys()).toEqual(output);
   });
 
   it.each([
-    { name: 'given nothing that expires, then there is no next expiry', input: 0, output: null },
     {
-      name: 'given two records, then the earlier expiry is next',
+      name: 'given nothing that expires, when the next expiry is asked, then there is no next expiry',
+      input: 0,
+      output: null,
+    },
+    {
+      name: 'given two records, when the next expiry is asked, then the earlier expiry is next',
       input: 2,
       output: START + PREFILL_TTL_MS,
     },

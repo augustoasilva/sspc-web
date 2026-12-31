@@ -39,10 +39,16 @@ describe('Outbox', () => {
     expect(await db().outbox.count()).toBe(input.rows.length);
   });
 
-  it.each([{ name: 'given the class, when its members are listed, then it has no write or delete' }])('$name', () => {
+  it.each([
+    {
+      name: 'given the outbox class, when its members are listed, then it has no write or delete',
+      input: Outbox,
+      output: ['constructor', 'countFor'],
+    },
+  ])('$name', ({ input, output }) => {
     // given / when
-    const members = Object.getOwnPropertyNames(Outbox.prototype);
+    const members = Object.getOwnPropertyNames(input.prototype);
     // then
-    expect(members.sort()).toEqual(['constructor', 'countFor']);
+    expect(members.sort()).toEqual(output);
   });
 });

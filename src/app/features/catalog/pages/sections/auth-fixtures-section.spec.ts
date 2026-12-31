@@ -3,7 +3,6 @@
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { AppUpdate } from '@sspc/core/app-update';
 import { keepTextGuard } from '@sspc/core/auth/auth-guard';
 import { Auth } from '@sspc/core/auth/auth';
 import { SSPC_DB, SspcDb } from '@sspc/core/db/sspc-db';
@@ -70,12 +69,12 @@ describe('AuthFixturesSection', () => {
 
   it.each([
     {
-      name: 'given leaving right after typing in the draft, then it is saved first',
+      name: 'given leaving right after typing in the draft, when navigating away, then it is saved first',
       input: { field: 'draft', row: 'fixture-draft:u1' },
       output: { left: true },
     },
     {
-      name: 'given leaving while the save fails, then the screen stays until a retry saves it',
+      name: 'given leaving while the save fails, when navigating away, then the screen stays until a retry saves it',
       input: { field: 'failing', row: 'fixture-failing:u1' },
       output: { left: false },
     },
@@ -89,7 +88,6 @@ describe('AuthFixturesSection', () => {
           { path: 'sobre', children: [] },
         ]),
         { provide: Auth, useValue: auth },
-        { provide: AppUpdate, useValue: { forced: () => false } },
         { provide: SSPC_DB, useFactory: db },
       ],
     });
@@ -117,51 +115,109 @@ describe('AuthFixturesSection', () => {
     expect(await rows()).toEqual([{ id: input.row, ownerId: 'u1', text: 'texto exato ' }]);
   });
 
-  it.each([{ name: 'given typing in the draft, then the row is written within 500 ms' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given a write under way, when the draft is reverted and left, then the reverted text is kept',
+      input: { before: 'antes', typed: 'depois' },
+      output: 'antes',
+    },
+    {
+      name: 'given a first write under way, when the draft is emptied and left, then no row is kept',
+      input: { before: '', typed: 'depois' },
+      output: '',
+    },
+  ])('$name', async ({ input, output }) => {
     // given
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    if (input.before) await db().outbox.add(draft('u1', input.before));
     const { type, settle } = await render();
-    // when
-    type('draft', 'rascunho');
-    expect(work().hasUnsaved()).toBe(true);
-    await vi.advanceTimersByTimeAsync(DRAFT_DELAY_MS);
+    const table = db().outbox;
+    const put = table.put.bind(table);
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    vi.spyOn(table, 'put').mockImplementationOnce(((row: Parameters<typeof put>[0]) =>
+      gate.then(() => put(row))) as typeof table.put);
+    type('draft', input.typed);
+    const first = work().flushAll();
     await settle();
-    // then
-    expect(DRAFT_DELAY_MS).toBeLessThanOrEqual(500);
-    expect(await rows()).toEqual([draft('u1', 'rascunho')]);
-    expect(work().hasUnsaved()).toBe(false);
-  });
-
-  it.each([{ name: 'given a flush before the delay, then the text is already saved' }])('$name', async () => {
-    // given
-    const { type } = await render();
-    type('draft', 'rascunho');
     // when
-    const blocked = await work().flushAll();
+    type('draft', input.before);
+    expect(work().hasUnsaved()).toBe(true);
+    const leaving = work().flushAll();
+    release();
+    await first;
+    const blocked = await leaving;
     // then
     expect(blocked).toEqual([]);
-    expect(await rows()).toEqual([draft('u1', 'rascunho')]);
-  });
-
-  it.each([{ name: 'given the draft is emptied, then its row is deleted' }])('$name', async () => {
-    // given
-    await db().outbox.add(draft('u1', 'antes'));
-    const { type, field } = await render();
-    expect(field('draft')?.value).toBe('antes');
-    // when
-    type('draft', '');
-    await work().flushAll();
-    // then
-    expect(await rows()).toEqual([]);
+    expect(await rows()).toEqual(output ? [draft('u1', output)] : []);
   });
 
   it.each([
     {
-      name: 'given the account that wrote it, then the draft is reloaded',
+      name: 'given the draft field, when text is typed, then the row is written within 500 ms',
+      input: 'rascunho',
+      output: 500,
+    },
+  ])('$name', async ({ input, output }) => {
+    // given
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { type, settle } = await render();
+    // when
+    type('draft', input);
+    expect(work().hasUnsaved()).toBe(true);
+    await vi.advanceTimersByTimeAsync(DRAFT_DELAY_MS);
+    await settle();
+    // then
+    expect(DRAFT_DELAY_MS).toBeLessThanOrEqual(output);
+    expect(await rows()).toEqual([draft('u1', input)]);
+    expect(work().hasUnsaved()).toBe(false);
+  });
+
+  it.each([
+    {
+      name: 'given typed text, when flushed before the delay, then it is already saved',
+      input: 'rascunho',
+      output: [] as unknown[],
+    },
+  ])('$name', async ({ input, output }) => {
+    // given
+    const { type } = await render();
+    type('draft', input);
+    // when
+    const blocked = await work().flushAll();
+    // then
+    expect(blocked).toEqual(output);
+    expect(await rows()).toEqual([draft('u1', input)]);
+  });
+
+  it.each([
+    {
+      name: 'given a saved draft, when it is emptied, then its row is deleted',
+      input: 'antes',
+      output: [] as unknown[],
+    },
+  ])('$name', async ({ input, output }) => {
+    // given
+    await db().outbox.add(draft('u1', input));
+    const { type, field } = await render();
+    expect(field('draft')?.value).toBe(input);
+    // when
+    type('draft', '');
+    await work().flushAll();
+    // then
+    expect(await rows()).toEqual(output);
+  });
+
+  it.each([
+    {
+      name: 'given the account that wrote it, when the section renders, then the draft is reloaded',
       input: 'u1',
       output: 'da u1',
     },
-    { name: 'given another account, then nothing of the first shows', input: 'u2', output: '' },
+    {
+      name: 'given another account, when the section renders, then nothing of the first shows',
+      input: 'u2',
+      output: '',
+    },
   ])('$name', async ({ input, output }) => {
     // given
     await db().outbox.add(draft('u1', 'da u1'));
@@ -172,49 +228,73 @@ describe('AuthFixturesSection', () => {
     expect(field('draft')?.value).toBe(output);
   });
 
-  it.each([{ name: 'given the account changes, then the other account text replaces it' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given two accounts with drafts, when the account changes, then the other text replaces it',
+      input: 'u2',
+      output: 'da u2',
+    },
+  ])('$name', async ({ input, output }) => {
     // given
     await db().outbox.bulkAdd([draft('u1', 'da u1'), draft('u2', 'da u2')]);
     const { field, settle, fixture } = await render();
     // when
-    auth.user.set(person('u2'));
+    auth.user.set(person(input));
     fixture.detectChanges();
     await settle();
     // then
-    expect(field('draft')?.value).toBe('da u2');
+    expect(field('draft')?.value).toBe(output);
   });
 
-  it.each([{ name: 'given nobody is signed in, then no fixture is shown' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given nobody signed in, when the section renders, then no fixture is shown',
+      input: null,
+      output: null,
+    },
+  ])('$name', async ({ input, output }) => {
     // given
-    auth.user.set(null);
+    auth.user.set(input);
     // when
     const { root } = await render();
     // then
-    expect(root.querySelector('input, button')).toBeNull();
+    expect(root.querySelector('input, button')).toBe(output);
   });
 
-  it.each([{ name: 'given the second field cannot save, then it blocks until the routine is switched on' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given a field that cannot save, when the routine is switched on, then what was blocked is saved',
+      input: 'preso',
+      output: ['save-failed'],
+    },
+  ])('$name', async ({ input, output }) => {
     // given
     const { type, click } = await render();
-    type('failing', 'preso');
-    expect((await work().flushAll()).map((blocked) => blocked.reason)).toEqual(['save-failed']);
+    type('failing', input);
+    expect((await work().flushAll()).map((blocked) => blocked.reason)).toEqual(output);
     expect(await rows()).toEqual([]);
     // when
     click('input[type="checkbox"]');
     // then
     expect(await work().flushAll()).toEqual([]);
-    expect(await rows()).toEqual([{ id: 'fixture-failing:u1', ownerId: 'u1', text: 'preso' }]);
+    expect(await rows()).toEqual([{ id: 'fixture-failing:u1', ownerId: 'u1', text: input }]);
   });
 
-  it.each([{ name: 'given the seed button, then a pending row is written for the account' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given a signed-in account, when the seed button is pressed, then a pending row is written for it',
+      input: '[data-action="seed"]',
+      output: 'u1',
+    },
+  ])('$name', async ({ input, output }) => {
     // given
     const { click, settle } = await render();
     // when
-    click('[data-action="seed"]');
+    click(input);
     await settle();
     // then
     const [row] = await db().outbox.toArray();
-    expect(row.ownerId).toBe('u1');
+    expect(row.ownerId).toBe(output);
     expect(row.id).toContain('fixture-seed:');
     expect(await work().hasUnsaved()).toBe(false);
   });

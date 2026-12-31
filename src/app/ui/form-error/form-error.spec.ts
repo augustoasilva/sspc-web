@@ -25,12 +25,12 @@ async function setup(message: string) {
 describe('SspcFormError', () => {
   it.each([
     {
-      name: 'given a message, then the text is shown with the error icon',
+      name: 'given a message, when it renders, then the text is shown with the error icon',
       input: 'Informe seu e-mail.',
       output: { text: 'Informe seu e-mail.', icon: true },
     },
     {
-      name: 'given no message, then no icon and no text are shown',
+      name: 'given no message, when it renders, then no icon and no text are shown',
       input: '',
       output: { text: '', icon: false },
     },
@@ -43,8 +43,16 @@ describe('SspcFormError', () => {
   });
 
   it.each([
-    { name: 'given the message changes, then the new text replaces it', input: 'B', output: 'B' },
-    { name: 'given the message is cleared, then nothing is shown', input: '', output: '' },
+    {
+      name: 'given the message changes, when the message changes, then the new text replaces it',
+      input: 'B',
+      output: 'B',
+    },
+    {
+      name: 'given the message is cleared, when the message changes, then nothing is shown',
+      input: '',
+      output: '',
+    },
   ])('$name', async ({ input, output }) => {
     // given
     const { fixture, error } = await setup('A');
@@ -55,21 +63,36 @@ describe('SspcFormError', () => {
     expect(await error.hasIcon()).toBe(output !== '');
   });
 
-  it.each([{ name: 'given an id, then the polite live region carries it' }])('$name', async () => {
+  it.each([
+    {
+      name: 'given an id, when it renders, then the polite live region carries it',
+      input: 'A',
+      output: { id: 'field-error', politeness: 'polite' },
+    },
+  ])('$name', async ({ input, output }) => {
     // given / when
-    const { error } = await setup('A');
+    const { error } = await setup(input);
     // then
-    expect(await error.id()).toBe('field-error');
-    expect(await error.politeness()).toBe('polite');
+    expect(await error.id()).toBe(output.id);
+    expect(await error.politeness()).toBe(output.politeness);
   });
 
   it.each([
-    { name: 'given a message, then axe finds no violation', input: 'A' },
-    { name: 'given no message, then axe finds no violation', input: '' },
-  ])('$name', async ({ input }) => {
+    {
+      name: 'given a message, when it is checked, then axe finds no violation',
+      input: 'A',
+      output: 'A',
+    },
+    {
+      name: 'given no message, when it is checked, then axe finds no violation',
+      input: '',
+      output: '',
+    },
+  ])('$name', async ({ input, output }) => {
     // given
     const { fixture } = await setup(input);
     // when / then
     await expectNoA11yViolations(fixture);
+    expect(fixture.nativeElement.textContent.trim()).toBe(output);
   });
 });

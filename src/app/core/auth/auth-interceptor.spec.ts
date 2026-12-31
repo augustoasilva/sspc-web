@@ -40,7 +40,7 @@ describe('authInterceptor', () => {
     { name: 'given a path outside /api/', input: '/assets/a.json', output: null },
     { name: 'given a path that only starts like /api', input: '/api-docs', output: null },
     { name: 'given a path that leaves /api/', input: '/api/../assets/a.json', output: null },
-  ])('$name, then X-App-Version is $output', ({ input, output }) => {
+  ])('$name, when a request is made, then X-App-Version is $output', ({ input, output }) => {
     // given
     const http = TestBed.inject(HttpClient);
     // when
@@ -95,7 +95,7 @@ describe('authInterceptor on 401', () => {
       input: { url: '/api/v1/me', status: 401, redirected: true },
       output: 0,
     },
-  ])('$name, then the session ends $output times', ({ input, output }) => {
+  ])('$name, when the answer arrives, then the session ends $output times', ({ input, output }) => {
     // given
     redirected = 'redirected' in input;
     const consoles = (['log', 'info', 'warn', 'error', 'debug'] as const).map((method) =>
@@ -118,17 +118,23 @@ describe('authInterceptor on 401', () => {
     for (const spy of consoles) expect(spy).not.toHaveBeenCalled();
   });
 
-  it.each([{ name: 'given an earlier local session, then the call carries the session it was sent in' }])('$name', () => {
+  it.each([
+    {
+      name: 'given a call sent in an earlier session, when it is refused, then it carries the session it was sent in',
+      input: { later: 2 },
+      output: [1],
+    },
+  ])('$name', ({ input, output }) => {
     // given
     TestBed.inject(HttpClient)
       .get('/api/v1/me')
       .subscribe({ error: () => undefined });
     const request = TestBed.inject(HttpTestingController).expectOne('/api/v1/me');
     // when
-    auth.generation.set(2);
+    auth.generation.set(input.later);
     request.flush(null, { status: 401, statusText: 'x' });
     // then
-    expect(auth.sessionEndedCalls).toEqual([1]);
+    expect(auth.sessionEndedCalls).toEqual(output);
   });
 });
 
@@ -182,26 +188,35 @@ describe('authInterceptor and the version gate', () => {
       output: 0,
     },
     { name: 'given a 426 outside the API', input: '/assets/a', output: 0 },
-  ])('$name, then $output update is forced and the error rethrown', ({ input, output }) => {
-    // given / when
-    const error = send(input, 426);
-    // then
-    expect(update.forceUpdate).toHaveBeenCalledTimes(output);
-    if (output) expect(update.forceUpdate).toHaveBeenCalledWith();
-    expect(update.gateAnswered).not.toHaveBeenCalled();
-    expect(error()?.status).toBe(426);
-  });
+  ])(
+    '$name, when the answer arrives, then $output update is forced and the error rethrown',
+    ({ input, output }) => {
+      // given / when
+      const error = send(input, 426);
+      // then
+      expect(update.forceUpdate).toHaveBeenCalledTimes(output);
+      if (output) expect(update.forceUpdate).toHaveBeenCalledWith();
+      expect(update.gateAnswered).not.toHaveBeenCalled();
+      expect(error()?.status).toBe(426);
+    },
+  );
 
-  it.each([{ name: 'given a redirected 426, then it is ignored' }])('$name', () => {
+  it.each([
+    {
+      name: 'given a redirected answer, when it is a 426, then it is ignored',
+      input: true,
+      output: 0,
+    },
+  ])('$name', ({ input, output }) => {
     // given
-    redirected = true;
+    redirected = input;
     // when
     TestBed.inject(HttpClient)
       .get('/api/v1/sync')
       .subscribe({ error: () => undefined });
     // then
-    expect(update.forceUpdate).not.toHaveBeenCalled();
-    expect(update.gateAnswered).not.toHaveBeenCalled();
+    expect(update.forceUpdate).toHaveBeenCalledTimes(output);
+    expect(update.gateAnswered).toHaveBeenCalledTimes(output);
   });
 
   it.each([
@@ -214,11 +229,14 @@ describe('authInterceptor and the version gate', () => {
       input: { url: '/api/v1/me', status: 200 },
       output: 0,
     },
-  ])('$name, then the gate check is resolved $output times', ({ input, output }) => {
-    // given / when
-    send(input.url, input.status);
-    // then
-    expect(update.gateAnswered).toHaveBeenCalledTimes(output);
-    expect(update.forceUpdate).not.toHaveBeenCalled();
-  });
+  ])(
+    '$name, when the answer arrives, then the gate check is resolved $output times',
+    ({ input, output }) => {
+      // given / when
+      send(input.url, input.status);
+      // then
+      expect(update.gateAnswered).toHaveBeenCalledTimes(output);
+      expect(update.forceUpdate).not.toHaveBeenCalled();
+    },
+  );
 });
