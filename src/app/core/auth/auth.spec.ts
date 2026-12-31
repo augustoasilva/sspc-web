@@ -1327,3 +1327,140 @@ describe('Auth sign-out', () => {
     expect(await auth.signOutNeedsWarning()).toBe(output);
   });
 });
+
+// Where the offline identity comes from (FR-026, FR-035, Story 6 scenarios 4 and 5): the app's
+// own saved copy, never a cached answer.
+describe('Auth identity source', () => {
+  const db = useFakeDb((options) => new SspcDb(options));
+  const other = { id: 'u2', name: 'Outra pessoa', email: 'outra@example.com' };
+  // Stands for anything a response body carries beyond the three saved fields.
+  const MARKER = 'synthetic-marker';
+  let connectivity: FakeConnectivity;
+  let pause: FakeTypingPause;
+
+  beforeEach(() => {
+    connectivity = new FakeConnectivity();
+    pause = new FakeTypingPause();
+    localStorage.clear();
+    start();
+  });
+
+  afterEach(() => TestBed.resetTestingModule());
+
+  // A new app instance over the same device storage.
+  function start(): void {
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([
+          { path: '', children: [] },
+          { path: 'entrar', children: [] },
+        ]),
+        { provide: SSPC_DB, useFactory: db },
+        { provide: Connectivity, useValue: connectivity },
+        { provide: SecureContext, useValue: new FakeSecureContext() },
+        { provide: TypingPause, useValue: pause },
+        { provide: AUTH_CHANNEL, useValue: new FakeBroadcast<string>() },
+      ],
+    });
+  }
+
+  const settle = async () => {
+    for (let i = 0; i < 30; i += 1) {
+      pause.resolve();
+      await turn();
+    }
+  };
+
+  // Everything the app keeps in IndexedDB and Local Storage.
+  async function stored() {
+    const tables = await Promise.all(
+      db().tables.map(async (table) => [table.name, await table.toArray()] as const),
+    );
+    return {
+      ...Object.fromEntries(tables),
+      local: Object.entries(localStorage),
+    } as Record<string, unknown[]>;
+  }
+
+  async function signIn(person: typeof me): Promise<Auth> {
+    const auth = TestBed.inject(Auth);
+    const http = TestBed.inject(HttpTestingController);
+    const result = auth.signIn(person.email, PASSWORD);
+    await turn();
+    http.expectOne(LOGIN).flush({ token: MARKER }, { status: 204, statusText: 'x' });
+    await turn();
+    http.expectOne(ME).flush({ ...person, token: MARKER, note: MARKER });
+    await result;
+    return auth;
+  }
+
+  async function signOut(auth: Auth): Promise<void> {
+    const http = TestBed.inject(HttpTestingController);
+    const outcome = auth.signOut();
+    await settle();
+    http.expectOne('/api/v1/auth/logout').flush(null, { status: 204, statusText: 'x' });
+    await outcome;
+  }
+
+  async function reopenOffline(): Promise<Auth> {
+    connectivity.setOnline(false);
+    start();
+    const auth = TestBed.inject(Auth);
+    await auth.restore();
+    return auth;
+  }
+
+  it.each([
+    { name: 'given a saved identity, then it is the one shown', input: other, output: other },
+    { name: 'given none saved, then nobody is signed in', input: null, output: null },
+  ])('$name', async ({ input, output }) => {
+    // given retained work and nothing else that names a person
+    await db().outbox.add({ id: '1', ownerId: me.id });
+    if (input) await db().meta.put({ key: 'user', value: input });
+    // when
+    const auth = await reopenOffline();
+    // then
+    expect(auth.user()).toEqual(output);
+    expect(auth.status()).toBe(output ? 'authenticated' : 'unauthenticated');
+    TestBed.inject(HttpTestingController).expectNone(ME);
+  });
+
+  it('given a sign-in, then only the three identity fields are kept from the answers', async () => {
+    // given / when
+    await signIn(me);
+    // then
+    const kept = await stored();
+    expect(kept['meta']).toEqual([{ key: 'user', value: me }]);
+    expect(kept['outbox']).toEqual([]);
+    expect(JSON.stringify(kept)).not.toContain(MARKER);
+    expect(JSON.stringify(kept)).not.toContain(PASSWORD.trim());
+  });
+
+  it('given a sign-out, then only the account reference stays on the retained work', async () => {
+    // given
+    const auth = await signIn(me);
+    await db().outbox.add({ id: '1', ownerId: me.id });
+    // when
+    await signOut(auth);
+    // then
+    const kept = await stored();
+    expect(kept['meta']).toEqual([]);
+    expect(kept['outbox']).toEqual([{ id: '1', ownerId: me.id }]);
+    for (const value of [me.name, me.email]) expect(JSON.stringify(kept)).not.toContain(value);
+  });
+
+  it("given another person signed in after a sign-out, then offline shows only theirs", async () => {
+    // given
+    await signOut(await signIn(me));
+    start();
+    await signIn(other);
+    // when
+    const auth = await reopenOffline();
+    // then
+    expect(auth.user()).toEqual(other);
+    expect(JSON.stringify(await stored())).not.toContain(me.email);
+  });
+});

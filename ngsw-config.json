@@ -1,6 +1,7 @@
 {
   "$schema": "./node_modules/@angular/service-worker/config/schema.json",
   "index": "/index.html",
+  "navigationUrls": ["/**", "!/**/*.*", "!/**/*__*", "!/**/*__*/**", "!/api/**"],
   "assetGroups": [
     {
       "name": "app",
@@ -14,7 +15,8 @@
           "/*.js",
           "/media/*.woff2",
           "/icons/*.png",
-          "/images/*.webp"
+          "/images/*.webp",
+          "!/api/**"
         ]
       }
     },
@@ -23,7 +25,7 @@
       "installMode": "lazy",
       "updateMode": "prefetch",
       "resources": {
-        "files": ["/**/*.(svg|jpg|jpeg|png|webp|avif|gif|woff2)"]
+        "files": ["/**/*.(svg|jpg|jpeg|png|webp|avif|gif|woff2)", "!/api/**"]
       }
     }
   ]

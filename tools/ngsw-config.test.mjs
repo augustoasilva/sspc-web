@@ -24,6 +24,7 @@ describe('ngsw-config.json', () => {
         '/media/*.woff2',
         '/icons/*.png',
         '/images/*.webp',
+        '!/api/**',
       ],
     },
     { name: 'the assets group is lazy', read: () => group('assets')?.installMode, expected: 'lazy' },
@@ -31,7 +32,7 @@ describe('ngsw-config.json', () => {
     {
       name: 'the assets group matches the image and font types',
       read: () => group('assets')?.resources.files,
-      expected: ['/**/*.(svg|jpg|jpeg|png|webp|avif|gif|woff2)'],
+      expected: ['/**/*.(svg|jpg|jpeg|png|webp|avif|gif|woff2)', '!/api/**'],
     },
     { name: 'the index is /index.html', read: () => config.index, expected: '/index.html' },
     {

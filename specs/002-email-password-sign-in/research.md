@@ -259,6 +259,24 @@ Order: (1) offline or no connection reported → message, nothing else (D-08); (
 - The offline identity is only the Dexie copy; the response is never stored.
 - Test: `tools/ngsw-api-exclusion.test.mjs` (node environment, `npm run test:tools`) with the helper `tools/ngsw-glob.mjs`, which applies ngsw's rules from `config.mjs` (`globToRegex`: segments split on `/`, `**` as a wildcard segment or `.*` at the end, `*` within a segment, `?` single character, `(a|b)` groups, `!` prefix for negative `navigationUrls`). For `/api/v1/auth/login`, `/api/v1/auth/logout`, `/api/v1/me` and `/api/v1/sync` it asserts that no `assetGroups[].resources.files|urls` and no `dataGroups[].urls` pattern matches, and that `navigationUrls` excludes them. A drift guard runs the real `Generator` from `@angular/service-worker/config` over a fake filesystem and asserts that the generated `ngsw.json` has no pattern matching those URLs and that its `navigationUrls` exclude them, so the helper cannot silently disagree with ngsw.
 
+### Implementation notes (tasks Phase 8, 2026-12-31)
+
+- `navigationUrls` and the two asset groups exclude `/api/**`; `tools/ngsw-api-exclusion.test.mjs` also runs the real generator.
+- With the server unreachable, the Angular worker answers a passed-through request with its own `504`, so `fetch` resolves instead of rejecting. Nothing comes from a cache. Quickstart 3.4 says so now.
+
+Working notes for validation item 5, desktop: quickstart §3 on the `SSPC_CATALOG=false` app image behind the local stack's HTTPS edge, headless Chromium.
+
+| Step | Result |
+|------|--------|
+| 3.1 to 3.3 loads, signs in and out, no `/api/` entry in Cache Storage | pass |
+| 3.4 identity request with the server stopped fails (`504`) | pass |
+| 3.5 `200` with `Cache-Control: no-store` | pass |
+| 3.6 the address bar shows the API's answer, not the app | pass |
+| 3.7 storage, cookie, Back and an earlier private page after sign-out | pass |
+| 3.8 login, logout, identity and protected `401` are `no-store`; no replay | pass |
+
+Not checked: the certificate was the stack's own, accepted by flag and not trusted by the system; renewal of the session cookie was not provoked; the browser did not use its back-forward cache; Safari and the iPhone.
+
 ## R-11 Routes, guards and return path (Decision)
 
 `/entrar` (guest only), everything else behind `authGuard`. `authGuard` on an unauthenticated person redirects to `/entrar` and saves the requested internal path as `meta.returnTo`; after sign-in the app navigates there (default `/`), after validating a recognized internal route at capture and use (FR-017). Store only the canonical pathname. After a server-ended session `returnTo` holds the screen the person was on, with its opaque owner id and the same expiry as the prefill. `guestGuard` sends a signed-in person from `/entrar` to `/`. The unmatched route (`**`) stays a redirect to `/`, which the guard then handles. The shell hides the app bar, tab bar and connection chip on `/entrar` through route data.

@@ -45,7 +45,7 @@ Use an image built with `SSPC_CATALOG=false` (the default), so the result descri
 | 3.1 | build the production image/bundle, serve it through the stack (feature 002 of the API), open it on the computer in a browser over the trusted HTTPS address | the app loads; the service worker registers |
 | 3.2 | sign in with the synthetic account, open "Sobre", sign out, sign in again | pause for the sign-out checks in 3.7 and then sign in again |
 | 3.3 | DevTools → Application → Cache Storage: open every cache, look at the request URLs | no entry whose path starts with `/api/`; only app files |
-| 3.4 | DevTools → Network, tick "Offline", then in the console run `fetch('/api/v1/me')` | the call **fails** (network error); it is not answered from a cache |
+| 3.4 | DevTools → Network, tick "Offline", then in the console run `fetch('/api/v1/me')` | the call **fails**: a network error, or the worker's own `504` with no identity; it is not answered from a cache |
 | 3.5 | with the network back, `fetch('/api/v1/me')` | `200` with the identity, response header `Cache-Control: no-store` |
 | 3.6 | navigate the tab to `/api/v1/me` by typing the address | the browser shows the API's JSON (or its `401`), not the app's `index.html` (navigation exclusion) |
 
