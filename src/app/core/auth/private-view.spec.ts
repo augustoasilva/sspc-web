@@ -384,4 +384,72 @@ describe('PrivateView', () => {
     expect(router.url).toBe(output.url);
     expect(auth.status()).toBe(output.status);
   });
+
+  it.each([
+    {
+      name: 'given an active view with a save pending, when another view signs out, then it is covered at once and until sign-in shows',
+      input: 'signed-out',
+      output: { url: '/entrar', status: 'unauthenticated' },
+    },
+  ])('$name', async ({ input, output }) => {
+    // given
+    const { auth, router } = await open();
+    const source = new FakeUnsavedSource('resolve');
+    let finish = () => undefined as void;
+    TestBed.runInInjectionContext(() =>
+      TestBed.inject(UnsavedWork).register({
+        dirty: source.dirty,
+        flush: () =>
+          new Promise<void>((resolve) => {
+            finish = () => {
+              source.dirty.set(false);
+              resolve();
+            };
+          }),
+      }),
+    );
+    await signedOutElsewhere();
+    // when
+    channel.receive(input);
+    // then
+    expect(veiled()).toBe(true);
+    await settle();
+    expect(veiled()).toBe(true);
+    // when
+    finish();
+    await settle();
+    // then
+    expect(veiled()).toBe(false);
+    expect(router.url).toBe(output.url);
+    expect(auth.status()).toBe(output.status);
+  });
+
+  it.each([
+    {
+      name: 'given an active view whose save fails, when another view signs out, then it stays covered with the retry reachable',
+      input: 'reject' as const,
+      output: { url: '/entrar', status: 'unauthenticated' },
+    },
+  ])('$name', async ({ input, output }) => {
+    // given
+    const { auth, router } = await open();
+    const source = new FakeUnsavedSource(input);
+    TestBed.runInInjectionContext(() => TestBed.inject(UnsavedWork).register(source));
+    await signedOutElsewhere();
+    // when
+    channel.receive('signed-out');
+    await settle();
+    TestBed.tick();
+    // then
+    expect(veiled()).toBe(true);
+    expect(document.documentElement.classList.contains(RECOVERY_CLASS)).toBe(true);
+    // when
+    source.flushResult = 'resolve';
+    auth.retrySessionEnd();
+    await settle();
+    // then
+    expect(veiled()).toBe(false);
+    expect(router.url).toBe(output.url);
+    expect(auth.status()).toBe(output.status);
+  });
 });

@@ -28,6 +28,8 @@ interface Attempt {
   at: number;
   // Set before the reload, until the server has answered the new build once.
   awaitingGatedResponse: boolean;
+  // This build was refused after its own reload: only a retry by hand may try again.
+  stopped?: boolean;
 }
 
 type Download = 'newer' | 'failed' | 'failed-no-newer';
@@ -187,7 +189,9 @@ export class AppUpdate {
     if (record?.awaitingGatedResponse) {
       // The first answer to the new build still refuses it.
       this.stopped = true;
-      this.writeAttempt(false);
+      this.writeAttempt(false, true);
+    } else if (record?.stopped && record.version === this.version) {
+      this.stopped = true;
     }
     if (this.stopped) {
       this.state.set('failed-no-newer');
@@ -329,8 +333,13 @@ export class AppUpdate {
     }
   }
 
-  private writeAttempt(awaitingGatedResponse: boolean): void {
-    this.saveAttempt({ version: this.version, at: Date.now(), awaitingGatedResponse });
+  private writeAttempt(awaitingGatedResponse: boolean, stopped = false): void {
+    this.saveAttempt({
+      version: this.version,
+      at: Date.now(),
+      awaitingGatedResponse,
+      ...(stopped && { stopped }),
+    });
   }
 
   private saveAttempt(attempt: Attempt): void {

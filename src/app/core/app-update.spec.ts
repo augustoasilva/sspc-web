@@ -863,7 +863,7 @@ describe('AppUpdate with typed text', () => {
       input: { version: '0.9.0', at: 999_000, awaitingGatedResponse: true },
       output: {
         state: 'failed-no-newer',
-        record: { version: '1.0.0', at: 1_000_000, awaitingGatedResponse: false },
+        record: { version: '1.0.0', at: 1_000_000, awaitingGatedResponse: false, stopped: true },
         reloads: 1,
       },
     },
@@ -886,6 +886,60 @@ describe('AppUpdate with typed text', () => {
     expect(reload).not.toHaveBeenCalled();
     // when
     update.retryForcedUpdate();
+    await run();
+    // then
+    expect(reload).toHaveBeenCalledTimes(output.reloads);
+  });
+
+  it.each([
+    {
+      name: 'given a stop after a refused reload, when the app is reopened after the window, then only a retry by hand updates',
+      input: { version: '0.9.0', at: 999_000, awaitingGatedResponse: true },
+      output: { state: 'failed-no-newer', automatic: 0, manual: 1 },
+    },
+  ])('$name', async ({ input, output }) => {
+    // given a launch that stopped
+    localStorage.setItem(KEY, JSON.stringify(input));
+    void make().forceUpdate();
+    await run();
+    await vi.advanceTimersByTimeAsync(WINDOW * 2);
+    // when
+    const reopened = make();
+    void reopened.forceUpdate();
+    await run();
+    window.dispatchEvent(new Event('online'));
+    await run();
+    // then
+    expect(reopened.state()).toBe(output.state);
+    expect(reload).toHaveBeenCalledTimes(output.automatic);
+    // when
+    reopened.retryForcedUpdate();
+    await run();
+    // then
+    expect(reload).toHaveBeenCalledTimes(output.manual);
+  });
+
+  it.each([
+    {
+      name: 'given a retry by hand whose download fails, when the window ends, then it is retried by itself',
+      input: { version: '1.0.0', at: 999_000, awaitingGatedResponse: false, stopped: true },
+      output: { state: 'failed', reloads: 1 },
+    },
+  ])('$name', async ({ input, output }) => {
+    // given
+    localStorage.setItem(KEY, JSON.stringify(input));
+    const update = make();
+    swUpdate.checkResult = 'unreachable';
+    void update.forceUpdate();
+    await run();
+    update.retryForcedUpdate();
+    await run();
+    expect(update.state()).toBe(output.state);
+    // when
+    swUpdate.checkResult = true;
+    void update.forceUpdate();
+    await run();
+    await vi.advanceTimersByTimeAsync(WINDOW);
     await run();
     // then
     expect(reload).toHaveBeenCalledTimes(output.reloads);

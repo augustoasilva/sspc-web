@@ -298,4 +298,65 @@ describe('AuthFixturesSection', () => {
     expect(row.id).toContain('fixture-seed:');
     expect(await work().hasUnsaved()).toBe(false);
   });
+
+  it.each([
+    {
+      name: 'given a delayed outbox read, when the field is filled and emptied before it resolves, then it stays empty and the old row goes',
+      input: { stored: 'antigo', typed: ['novo', ''] },
+      output: { field: '', rows: 0 },
+    },
+  ])('$name', async ({ input, output }) => {
+    // given
+    await db().outbox.put(draft('u1', input.stored));
+    const get = db().outbox.get.bind(db().outbox);
+    let release = () => undefined as void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const delayed = (key: string) => gate.then(() => get(key));
+    vi.spyOn(db().outbox, 'get').mockImplementation(delayed as never);
+    const { settle, field, type } = await render();
+    // when
+    for (const value of input.typed) type('draft', value);
+    release();
+    await settle();
+    await new Promise((resolve) => setTimeout(resolve, DRAFT_DELAY_MS + 100));
+    await settle();
+    // then
+    expect(field('draft')!.value).toBe(output.field);
+    expect(await rows()).toHaveLength(output.rows);
+  });
+
+  it.each([
+    {
+      name: 'given a read for an account that left and came back, when it resolves late, then it does not replace newer text',
+      input: { stored: 'antigo', typed: 'novo' },
+      output: 'novo',
+    },
+  ])('$name', async ({ input, output }) => {
+    // given
+    await db().outbox.put(draft('u1', input.stored));
+    const get = db().outbox.get.bind(db().outbox);
+    let release = () => undefined as void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let held = false;
+    const firstDelayed = (key: string) => {
+      const read = get(key);
+      if (held || key !== 'fixture-draft:u1') return read;
+      held = true;
+      return gate.then(() => read);
+    };
+    vi.spyOn(db().outbox, 'get').mockImplementation(firstDelayed as never);
+    const { settle, field, type } = await render();
+    auth.user.set(person('u2'));
+    await settle();
+    auth.user.set(person('u1'));
+    await settle();
+    type('draft', input.typed);
+    await new Promise((resolve) => setTimeout(resolve, DRAFT_DELAY_MS + 100));
+    await settle();
+    // when
+    release();
+    await settle();
+    // then
+    expect(field('draft')!.value).toBe(output);
+  });
 });

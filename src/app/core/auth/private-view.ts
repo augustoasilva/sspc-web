@@ -42,6 +42,8 @@ export class PrivateView {
       channel.onmessage = () => {
         this.auth.noteSignOutElsewhere();
         cancel();
+        // Covered before anything is read or saved; uncovered once the route has answered.
+        veil();
         void revalidate();
       };
     }

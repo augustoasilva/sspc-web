@@ -12,13 +12,17 @@ export const DRAFT_DELAY_MS = 300;
 // One text field kept as the `outbox` row `<id>:<owner>` of the signed-in account.
 class Draft {
   readonly text = signal('');
-  private readonly saved = signal('');
+  // Null while the stored text is unknown and the field has been edited.
+  private readonly saved = signal<string | null>('');
   // A write still under way may replace what `saved` says, so it counts as unsaved too.
   private readonly writing = signal(0);
   readonly dirty = computed(() => this.writing() > 0 || this.text() !== this.saved());
   private owner: string | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private writes: Promise<void> = Promise.resolve();
+  private reading = false;
+  // Counts edits and owner changes, either of which makes a read under way stale.
+  private revision = 0;
 
   constructor(
     private readonly id: string,
@@ -27,6 +31,9 @@ class Draft {
   ) {}
 
   type(value: string): void {
+    this.revision += 1;
+    // Even an emptied field has to be written over what may be stored.
+    if (this.reading) this.saved.set(null);
     this.text.set(value);
     clearTimeout(this.timer);
     this.timer = setTimeout(() => void this.save().catch(() => undefined), DRAFT_DELAY_MS);
@@ -54,13 +61,17 @@ class Draft {
   async load(owner: string | null): Promise<void> {
     if (owner === this.owner) return;
     this.owner = owner;
+    const revision = (this.revision += 1);
+    this.reading = owner !== null;
     clearTimeout(this.timer);
     this.text.set('');
     this.saved.set('');
     if (owner === null) return;
     const row = await this.db.outbox.get(`${this.id}:${owner}`);
     const text = typeof row?.['text'] === 'string' ? row['text'] : '';
-    if (owner !== this.owner || this.text() !== this.saved()) return;
+    if (owner !== this.owner) return;
+    this.reading = false;
+    if (revision !== this.revision) return;
     this.text.set(text);
     this.saved.set(text);
   }

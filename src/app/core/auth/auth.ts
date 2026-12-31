@@ -82,6 +82,8 @@ export class Auth {
   // Transitions under way; a sign-out can finish while a session end is still held.
   private transitions = 0;
   private signOutsElsewhere = 0;
+  // The identity being written, if any, so that a recheck reads what is left of it.
+  private identityWrite: Promise<unknown> = Promise.resolve();
   private expiryTimer: ReturnType<typeof setTimeout> | undefined;
   private watching = false;
   private checking: Promise<void> | undefined;
@@ -164,6 +166,7 @@ export class Auth {
   // cannot be told, so that nothing private is uncovered.
   async recheck(): Promise<boolean> {
     await this.restore();
+    await this.identityWrite;
     await this.ended;
     const shown = this.userState();
     if (!shown) {
@@ -184,7 +187,8 @@ export class Auth {
     return true;
   }
 
-  // Another view signed out: an account change waiting here for a save is out of date.
+  // Another view signed out: identity answers already asked for, and an account change waiting
+  // here for a save, are out of date.
   noteSignOutElsewhere(): void {
     this.signOutsElsewhere += 1;
   }
@@ -429,8 +433,10 @@ export class Auth {
   private async applyIdentity(timeoutMs: number): Promise<void> {
     this.lastCheckStart = Date.now();
     const generation = this.generationState();
+    const signOuts = this.signOutsElsewhere;
     const stale = () =>
       generation !== this.generationState() ||
+      signOuts !== this.signOutsElsewhere ||
       this.signingIn ||
       this.signingOut ||
       this.endingState();
@@ -439,14 +445,14 @@ export class Auth {
       if (!user || stale()) return;
       const shown = this.userState();
       if (shown && shown.id !== user.id) {
-        await this.end(() => this.switchTo(user, generation));
+        await this.end(() => this.switchTo(user, generation, signOuts));
         return;
       }
-      if (!isSameUser(shown, user)) await this.meta.saveUser(user);
+      if (!isSameUser(shown, user) && !(await this.saveIdentity(user, signOuts))) return;
       if (stale()) return;
       this.establish(user);
       this.confirmedState.set(true);
-      if (!shown) await this.leaveSignIn(user);
+      if (!shown) await this.leaveSignIn(user, signOuts);
     } catch {
       // Not an answer about the session: everything stays as it is (FR-015).
     }
@@ -455,30 +461,32 @@ export class Auth {
   // Another account answers for the cookie: what the person shown typed is saved under their
   // own account before anything changes hands (FR-020, FR-021). The new account is written only
   // if nothing happened to the saved copy in the meantime.
-  private async switchTo(next: SavedUser, generation: number): Promise<void> {
+  private async switchTo(next: SavedUser, generation: number, signOuts: number): Promise<void> {
     const shown = this.userState()?.id;
-    const signOuts = this.signOutsElsewhere;
     const current = () =>
       generation === this.generationState() && this.statusState() === 'authenticated';
     let saved = await this.saveThenRead();
     if (!current()) return;
     if (saved?.id === shown && signOuts === this.signOutsElsewhere) {
-      await this.meta.saveUser(next);
+      await this.saveIdentity(next, signOuts);
       saved = await this.saveThenRead();
       if (!current()) return;
     }
     await this.follow(saved);
-    if (saved?.id === next.id) this.confirmedState.set(true);
+    if (saved?.id === next.id && signOuts === this.signOutsElsewhere) this.confirmedState.set(true);
   }
 
   // A background answer signed a guest in while the sign-in screen showed (FR-007).
-  private async leaveSignIn(user: SavedUser): Promise<void> {
+  private async leaveSignIn(user: SavedUser, signOuts: number): Promise<void> {
     const onSignIn = () =>
       !this.router.currentNavigation() && this.router.url.split(/[?#]/)[0] === '/entrar';
     if (!onSignIn()) return;
     const generation = this.generationState();
     const returnTo = await this.readReturnPath(user.id).catch(() => null);
-    const overtaken = () => this.signingIn || generation !== this.generationState();
+    const overtaken = () =>
+      this.signingIn ||
+      generation !== this.generationState() ||
+      signOuts !== this.signOutsElsewhere;
     if (overtaken()) return;
     await this.forgetArrival();
     if (overtaken() || !onSignIn()) return;
@@ -511,18 +519,38 @@ export class Auth {
 
   // Asks who signed in; only a complete answer saves anything.
   private async identify(): Promise<SignInResult> {
+    const signOuts = this.signOutsElsewhere;
     try {
       const user = await this.fetchMe(ME_TIMEOUT_MS);
       if (!user) return { outcome: 'unavailable' };
       const returnTo = await this.readReturnPath(user.id);
-      await this.meta.saveUser(user);
+      if (!(await this.saveIdentity(user, signOuts))) return { outcome: 'unavailable' };
       await this.forgetArrival();
+      if (signOuts !== this.signOutsElsewhere) {
+        await this.meta.removeUser();
+        return { outcome: 'unavailable' };
+      }
       this.establish(user);
       this.confirmedState.set(true);
       return { outcome: 'ok', returnTo };
     } catch {
       return { outcome: 'unavailable' };
     }
+  }
+
+  // Saves an identity unless another view has signed out since it was asked for. False when it
+  // has, and then nothing of it is left, even if the sign-out arrived during the write.
+  private saveIdentity(user: SavedUser, signOuts: number): Promise<boolean> {
+    const current = () => signOuts === this.signOutsElsewhere;
+    const write = (async () => {
+      if (!current()) return false;
+      await this.meta.saveUser(user);
+      if (current()) return true;
+      await this.meta.removeUser();
+      return false;
+    })();
+    this.identityWrite = write.catch(() => undefined);
+    return write;
   }
 
   // Waits for a typing pause and for every dirty field to be saved. A field that cannot be

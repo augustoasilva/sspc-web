@@ -113,8 +113,12 @@ describe('LoginPage', () => {
       'nome@-example.com',
       'nome@example-.com',
       'nome@example.-com',
+      '.nome@example.com',
+      'nome.@example.com',
+      'no..me@example.com',
+      'no,me@example.com',
     ].map((email) => ({
-      name: `given the malformed domain of ${email}, when the form is submitted, then the email field says so`,
+      name: `given the malformed address ${email}, when the form is submitted, then the email field says so`,
       input: { email, password: PASSWORD },
       output: ['Digite um e-mail válido.', ''],
     })),
@@ -161,6 +165,7 @@ describe('LoginPage', () => {
 
   it.each(
     [
+      'nome.sobrenome+etiqueta@example.com',
       'nome@sub-dominio.example.com',
       'nome@exemplo.com.br',
       'nome@localhost',

@@ -105,7 +105,9 @@ Changes of person and of screen:
 - Leaving a private screen saves dirty sources first. It is refused while any text cannot be saved (a failed save or no save routine) and while the session is ending; the shell then offers a retry. The accepted warning applies only to the reload of an optional update, which saves again after activation and before reloading.
 - After the logout `204`, the saved identity is removed first; text typed meanwhile is then saved under its writer, with a retry that sends no second logout, before sign-in shows.
 - An account change that waited for a save reads the saved copy again. A sign-out or newer account from another view wins over the answer that started it.
+- A sign-out in another view also discards any identity answer asked for before it: nothing of it is saved, shown or navigated to, and a sign-in waiting on it fails so that it can be tried again.
 - Sign-in opened with nothing saved asks `/me` once when online, without delaying the screen.
+- A view told of a sign-out elsewhere is hidden at once, and stays so until its route has been revalidated, on the same terms as a restored page.
 - A restored page stays hidden until the saved identity has been read and no transition is pending; a failed read is retried, also after a message from another view. A blocked save leaves the page hidden except the banner that offers the retry.
 - Sign-in, sign-out and identity requests refuse redirects; sign-in needs `204` and identity `200`.
 
@@ -118,7 +120,7 @@ Before submitting sign-out, flush each dirty source under FR-016a. If blocked, k
 3. Close any unsubmitted dialog. Settle any logout already sent through `Auth.settleSignOut()` and apply local cleanup for its 204 before reload. Wait for the typing pause and a successful durable flush; a missing or failed flush blocks the transition and surfaces the retry message in R-01.
 4. Record the attempt before fetching an update, and record the pending gate check before reloading.
 5. With an enabled service worker: `checkForUpdate()` then `activateUpdate()`; reload. Reload only after a newer same-origin build is available. The check and activation have a 45 s limit, then state `failed`. Without an enabled service worker: state `failed`, no automatic reload; a manual retry reloads after the durable save.
-6. On rejection or offline: state `failed` (banner "É preciso atualizar o app…", action "Tentar de novo"); retry on the `online` event subject to FR-031; a reconnection inside the 10 minutes schedules one retry for their end. The first gated response after reload resolves the pending check. If it is still `426`, stop automatic attempts and offer manual retry.
+6. On rejection or offline: state `failed` (banner "É preciso atualizar o app…", action "Tentar de novo"); retry on the `online` event subject to FR-031; a reconnection inside the 10 minutes schedules one retry for their end. The first gated response after reload resolves the pending check. If it is still `426`, stop automatic attempts and offer manual retry; the stop is recorded with the build, so reopening it or reconnecting does not resume them.
 
 ## What must never happen
 

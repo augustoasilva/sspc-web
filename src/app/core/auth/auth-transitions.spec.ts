@@ -598,3 +598,123 @@ describe('Auth with a saved identity that names no account', () => {
     expect(owner.mock.calls.map(([id]) => id)).toEqual(output.owners);
   });
 });
+
+describe('Auth when another view signs out while the identity is being asked for', () => {
+  // What the other view does: it removes the saved copy, then says so.
+  async function signOutElsewhere(app: ReturnType<typeof launch>) {
+    await db().meta.clear();
+    app.auth.noteSignOutElsewhere();
+    await app.auth.recheck();
+  }
+
+  it.each([
+    {
+      name: 'given a guest answer still on its way, when another view signs out, then the late answer signs nobody in',
+      input: first,
+      output: { status: 'unauthenticated', url: '/entrar', saved: undefined },
+    },
+  ])('$name', async ({ input, output }) => {
+    // given
+    const app = launch();
+    await app.auth.restore();
+    await app.router.navigateByUrl('/entrar');
+    app.auth.startConfirming();
+    await settle();
+    const request = app.http.expectOne(ME);
+    // when
+    await signOutElsewhere(app);
+    request.flush(input);
+    await settle();
+    // then
+    expect(app.auth.status()).toBe(output.status);
+    expect(app.router.url).toBe(output.url);
+    expect(await saved('user')).toEqual(output.saved);
+  });
+
+  it.each([
+    {
+      name: 'given a post-login answer still on its way, when another view signs out, then it is refused and a new sign-in works',
+      input: first,
+      output: { late: 'unavailable', next: 'ok' },
+    },
+  ])('$name', async ({ input, output }) => {
+    // given
+    const app = launch();
+    await app.auth.restore();
+    await app.router.navigateByUrl('/entrar');
+    const signIn = async () => {
+      const result = app.auth.signIn(input.email, 'senha-de-teste');
+      await settle();
+      app.http.expectOne(LOGIN).flush(null, { status: 204, statusText: 'x' });
+      await settle();
+      return { result, request: app.http.expectOne(ME) };
+    };
+    const late = await signIn();
+    // when
+    await signOutElsewhere(app);
+    late.request.flush(input);
+    // then
+    expect((await late.result).outcome).toBe(output.late);
+    expect(app.auth.user()).toBeNull();
+    expect(await saved('user')).toBeUndefined();
+    // when
+    const next = await signIn();
+    next.request.flush(input);
+    // then
+    expect((await next.result).outcome).toBe(output.next);
+    expect(app.auth.user()).toEqual(input);
+  });
+
+  it.each([
+    {
+      name: 'given an identity being written, when another view signs out during the write, then nothing of it stays',
+      input: { ...first, name: 'Nome novo' },
+      output: { status: 'unauthenticated', saved: undefined },
+    },
+  ])('$name', async ({ input, output }) => {
+    // given
+    const app = await signedIn();
+    const save = app.meta.saveUser.bind(app.meta);
+    let release = () => undefined as void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    vi.spyOn(app.meta, 'saveUser').mockImplementation(async (user) => {
+      await gate;
+      await save(user);
+    });
+    void app.auth.confirm();
+    await settle();
+    app.http.expectOne(ME).flush(input);
+    await settle();
+    // when
+    await db().meta.clear();
+    app.auth.noteSignOutElsewhere();
+    const checked = app.auth.recheck();
+    await settle();
+    release();
+    await pauses();
+    await checked;
+    // then
+    expect(app.auth.status()).toBe(output.status);
+    expect(await saved('user')).toEqual(output.saved);
+  });
+
+  it.each([
+    {
+      name: 'given an unchanged identity still on its way, when another view signs out, then it confirms nothing',
+      input: first,
+      output: false,
+    },
+  ])('$name', async ({ input, output }) => {
+    // given
+    const app = await signedIn();
+    void app.auth.confirm();
+    await settle();
+    const request = app.http.expectOne(ME);
+    // when
+    app.auth.noteSignOutElsewhere();
+    request.flush(input);
+    await settle();
+    // then
+    expect(app.auth.confirmed()).toBe(output);
+  });
+});
