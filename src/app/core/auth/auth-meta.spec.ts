@@ -3,7 +3,7 @@
 import { TestBed } from '@angular/core/testing';
 import { useFakeDb } from '@sspc/testing/fake-db';
 import { SSPC_DB, SspcDb } from '../db/sspc-db';
-import { AuthMeta, PREFILL_TTL_MS } from './auth-meta';
+import { AuthMeta, CLEANUP_KEY, PREFILL_TTL_MS } from './auth-meta';
 
 const START = new Date('2026-01-01T12:00:00Z').getTime();
 const user = { id: 'u1', name: 'Nome da pessoa', email: 'nome@example.com' };
@@ -216,5 +216,100 @@ describe('AuthMeta', () => {
     }
     // when / then
     expect(await meta.nextExpiry()).toBe(output);
+  });
+});
+
+describe('AuthMeta when undoing a write fails', () => {
+  const db = useFakeDb((options) => new SspcDb(options));
+  const other = { id: 'u2', name: 'Outra pessoa', email: 'outra@example.com' };
+
+  // A new injector over the same storage is the app opened again.
+  function open(): AuthMeta {
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({ providers: [{ provide: SSPC_DB, useFactory: db }] });
+    return TestBed.inject(AuthMeta);
+  }
+  const failOnce = () =>
+    vi
+      .spyOn(db(), 'transaction')
+      .mockImplementationOnce((() => Promise.reject(new Error('refused'))) as never);
+  const row = async () => (await db().meta.get('user'))?.value;
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    localStorage.clear();
+  });
+
+  const cases = [
+    { who: 'no later write', later: null, shown: null },
+    { who: 'a later write of the same account', later: user, shown: user },
+    { who: 'a later write of another account', later: other, shown: other },
+  ];
+
+  it.each(
+    cases.flatMap(({ who, later, shown }) =>
+      (['readUser', 'expireStale'] as const).map((retry) => ({
+        name: `given ${who}, when a failed rollback is retried by ${retry}, then only the write it names is removed`,
+        input: { later, retry },
+        output: { shown, queued: null },
+      })),
+    ),
+  )('$name', async ({ input, output }) => {
+    // given
+    const meta = open();
+    const written = await meta.saveUser(user);
+    if (input.later) await meta.saveUser(input.later);
+    failOnce();
+    await meta.removeUser(written);
+    // when
+    const reopened = open();
+    await reopened[input.retry]();
+    // then
+    expect(await row()).toEqual(output.shown ?? undefined);
+    expect(await reopened.readUser()).toEqual(output.shown);
+    expect(localStorage.getItem(CLEANUP_KEY)).toBe(output.queued);
+  });
+
+  it.each(
+    cases.map(({ who, later, shown }) => ({
+      name: `given ${who}, when the retry fails too, then only the write it names stays hidden`,
+      input: later,
+      output: shown,
+    })),
+  )('$name', async ({ input, output }) => {
+    // given
+    const meta = open();
+    const written = await meta.saveUser(user);
+    if (input) await meta.saveUser(input);
+    failOnce();
+    await meta.removeUser(written);
+    const reopened = open();
+    failOnce();
+    // when
+    const shown = await reopened.readUser();
+    // then
+    expect(shown).toEqual(output);
+  });
+
+  it.each([
+    {
+      name: 'given a failed rollback queued, when a sign-out cannot delete either, then the identity still goes',
+      input: other,
+      output: null,
+    },
+  ])('$name', async ({ input, output }) => {
+    // given
+    const meta = open();
+    const written = await meta.saveUser(user);
+    await meta.saveUser(input);
+    failOnce();
+    await meta.removeUser(written);
+    failOnce();
+    await meta.removeUser();
+    // when
+    const shown = await open().readUser();
+    // then
+    expect(shown).toBe(output);
+    expect(await row()).toBeUndefined();
   });
 });

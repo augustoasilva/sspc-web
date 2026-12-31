@@ -42,7 +42,7 @@ Rules: every read filters by `ownerId`; rows of another account are not counted,
 | Key | Value | Purpose |
 |-----|-------|---------|
 | `sspc.update.attempt` | `{ version: string, at: number, awaitingGatedResponse: boolean, stopped?: boolean }` | forced-update loop guard (FR-031); rate limit expires after 10 minutes. Preserve a separate pending post-reload check in this record across version changes until a gated response is processed under FR-031. `stopped` keeps the build that was refused after its reload from retrying by itself |
-| `sspc.auth.cleanup` | array of `meta` key names (`user`, `lastEmail`, `returnTo`) | a removal that failed: the record is treated as absent and deleted at the next read, launch or resume; it names no person (FR-026, FR-035) |
+| `sspc.auth.cleanup` | array of `meta` key names (`user`, `lastEmail`, `returnTo`), or `user:<write mark>` for a failed undo of one identity write | a removal that failed: the record is treated as absent and deleted at the next read, launch or resume; a `user:<write mark>` entry applies only to the row that write left and is dropped once a later write has replaced it; it names no person (FR-026, FR-035) |
 | `sspc.storage.requested` | flag (feature 001) | unchanged |
 
 ### Cache Storage (service worker)

@@ -1,7 +1,7 @@
 // Typed access to the `meta` table (data-model §meta keys, FR-019). Exactly three keys are
 // written: `user`, `lastEmail` and `returnTo`. No password, cookie, token or response body.
 import { Injectable, inject } from '@angular/core';
-import { SSPC_DB } from '../db/sspc-db';
+import { MetaRow, SSPC_DB } from '../db/sspc-db';
 import { validateReturnPath } from './return-path';
 
 // How long the prefill and a session-ended return path live after the session ends.
@@ -28,24 +28,28 @@ interface ReturnTo {
 
 type ExpiringKey = 'lastEmail' | 'returnTo';
 type MetaKey = 'user' | ExpiringKey;
+// A removal still owed: of whatever the key holds, or only of what one write of the identity left.
+type Pending = MetaKey | `user:${string}`;
 
-// The keys of records that should be gone and could not be deleted. It names no one.
+// The removals that failed and are still owed. It names no one.
 export const CLEANUP_KEY = 'sspc.auth.cleanup';
 
 @Injectable({ providedIn: 'root' })
 export class AuthMeta {
   private readonly db = inject(SSPC_DB);
   // Stands in for `localStorage` once a write to it has been refused.
-  private pendingInMemory = new Set<MetaKey>();
+  private pendingInMemory = new Set<Pending>();
   private unwritten = false;
 
   async readUser(): Promise<SavedUser | null> {
-    if (this.pending().has('user')) {
+    const pending = this.pending();
+    if (pending.has('user')) {
       await this.remove('user');
       return null;
     }
-    const value = (await this.db.meta.get('user'))?.value;
-    return isUser(value) ? pickUser(value) : null;
+    const marks = marksOf(pending);
+    const row = marks.length ? await this.retryUndo(marks) : await this.db.meta.get('user');
+    return isUser(row?.value) ? pickUser(row.value) : null;
   }
 
   // Returns a mark of this write, so that undoing it cannot take a later one, even of the same
@@ -117,7 +121,13 @@ export class AuthMeta {
 
   // Deletes what has expired; for launch and resume.
   async expireStale(): Promise<void> {
-    for (const key of this.pending()) await this.remove(key);
+    const pending = this.pending();
+    for (const key of ['user', 'lastEmail', 'returnTo'] as const) {
+      if (pending.has(key)) await this.remove(key);
+    }
+    const marks = marksOf(pending);
+    // A read that fails here is left to whoever next asks for the identity.
+    if (marks.length && !pending.has('user')) await this.retryUndo(marks).catch(() => undefined);
     await this.readLive('lastEmail');
     await this.readLive('returnTo');
   }
@@ -146,7 +156,7 @@ export class AuthMeta {
   // A new record replaces one that was waiting to be deleted.
   private async put(key: MetaKey, value: unknown, write?: string): Promise<void> {
     await this.db.meta.put({ key, value, ...(write && { write }) });
-    this.setPending(key, false);
+    this.forgetPending(key);
   }
 
   private async remove(key: MetaKey, write?: string): Promise<void> {
@@ -157,17 +167,43 @@ export class AuthMeta {
         await this.db.meta.delete(key);
         return true;
       });
-      if (removed) this.setPending(key, false);
+      if (removed) this.forgetPending(key);
     } catch {
-      this.setPending(key, true);
+      this.setPending(write === undefined ? key : `user:${write}`, true);
     }
   }
 
-  private pending(): Set<MetaKey> {
+  // Retries undoing writes of the identity: it goes only if one of them left it, and a later
+  // write ends the request. Returns the row that may be read.
+  private async retryUndo(marks: string[]): Promise<MetaRow | undefined> {
+    const undone = (row: MetaRow | undefined) =>
+      row?.write !== undefined && marks.includes(row.write);
+    try {
+      const left = await this.db.transaction('rw', this.db.meta, async () => {
+        const row = await this.db.meta.get('user');
+        if (!undone(row)) return row;
+        await this.db.meta.delete('user');
+        return undefined;
+      });
+      for (const mark of marks) this.setPending(`user:${mark}`, false);
+      return left;
+    } catch {
+      const row = await this.db.meta.get('user');
+      return undone(row) ? undefined : row;
+    }
+  }
+
+  private forgetPending(key: MetaKey): void {
+    for (const entry of this.pending()) {
+      if (entry === key || entry.startsWith(`${key}:`)) this.setPending(entry, false);
+    }
+  }
+
+  private pending(): Set<Pending> {
     if (!this.unwritten) {
       try {
         const saved: unknown = JSON.parse(localStorage.getItem(CLEANUP_KEY) ?? '[]');
-        return new Set(Array.isArray(saved) ? saved.filter(isMetaKey) : []);
+        return new Set(Array.isArray(saved) ? saved.filter(isPending) : []);
       } catch {
         // The copy in memory answers.
       }
@@ -175,11 +211,11 @@ export class AuthMeta {
     return new Set(this.pendingInMemory);
   }
 
-  private setPending(key: MetaKey, waiting: boolean): void {
+  private setPending(entry: Pending, waiting: boolean): void {
     const keys = this.pending();
-    if (keys.has(key) === waiting) return;
-    if (waiting) keys.add(key);
-    else keys.delete(key);
+    if (keys.has(entry) === waiting) return;
+    if (waiting) keys.add(entry);
+    else keys.delete(entry);
     this.pendingInMemory = keys;
     try {
       if (keys.size) localStorage.setItem(CLEANUP_KEY, JSON.stringify([...keys]));
@@ -191,8 +227,15 @@ export class AuthMeta {
   }
 }
 
-function isMetaKey(value: unknown): value is MetaKey {
-  return value === 'user' || value === 'lastEmail' || value === 'returnTo';
+function isPending(value: unknown): value is Pending {
+  if (value === 'user' || value === 'lastEmail' || value === 'returnTo') return true;
+  return typeof value === 'string' && value.startsWith('user:');
+}
+
+function marksOf(pending: Set<Pending>): string[] {
+  return [...pending].flatMap((entry) =>
+    entry.startsWith('user:') ? [entry.slice('user:'.length)] : [],
+  );
 }
 
 // The route table is the caller's to check; here only the shape of the path is.
