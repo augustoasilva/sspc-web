@@ -290,3 +290,26 @@ Table-driven suites: `Auth` (restore with cache, restore without cache and onlin
 1. Stitch gate G-1: the screens of G-1a, G-1b and G-1c exist since 2026-12-30 (task T005, R-01 "Gate screens"); G-1d is settled without a Stitch write. The owner's review of the screens is still to be confirmed before T030, T037, T044 and T051.
 2. Request to `sspc-api`: add `too_many_attempts` and `source_unavailable` to the `Error.error` enum in `api/openapi.yaml` (R-03). The client decides by HTTP status regardless of when the enum is updated.
 3. Decide whether CI should regenerate the API types and fail on drift. That check requires the workflow to check out `sspc-api` at `../sspc-api` (R-03).
+
+## Polish (tasks Phase 9, 2026-12-31)
+
+**Bundle (T070)**. Initial 522.36 kB raw, 121.20 kB estimated transfer (`main` 512.67 kB, `styles` 9.69 kB): over the 400 kB warning, under the 600 kB error. The login page is a lazy chunk (`auth-routes`, 59 kB). Largest shares of the initial bundle: `@angular/core` 179 kB, Dexie 131 kB, `@lucide/angular` 111 kB, `@angular/router` 94 kB, the app 66 kB.
+
+- Dexie stays in the initial chunk. Start-up reads the saved identity before any route shows, online or offline (Principle I), so it cannot go behind the lazy `auth` route.
+- Lucide is tree-shaken (only the 27 icons in use are kept), but each is its own component of about 4 kB, and those of lazy screens land in the shared chunk. If the 78 kB left before the error limit runs short, the first lever is `LucideDynamicIcon` with `provideLucideIcons` in place of one component per icon.
+
+**Security checklist recheck (T068)**. All 43 items were already `[x]`. The decisions hold in the code and its tests, and the record policy of CHK042 is now implemented (T067). The device checks they point to are in `validation.md`, still to be run. Nothing new is left open.
+
+**Quickstart (T071)**, desktop, headless Chromium, throwaway local stack with synthetic accounts.
+
+| Section | Result | How |
+|---------|--------|-----|
+| 1 | pass | `api:types` gives no diff; lint, design lint, tokens, tests, tool tests, policy, audit, build |
+| 2.1 to 2.7 | pass | development server |
+| 2.8 | pass after a fix | browser zoom 200% as a 640x400 viewport, and text doubled by script at 390x844 and 375x667. The dialog was cut off at 375x667 with "Cancelar" out of reach; its panel now scrolls |
+| 3 | pass | `SSPC_CATALOG=false` image over HTTPS |
+| 4 | pass | same image; start-up 62 to 131 ms |
+| 5 | pass | development server |
+| 6 | matches | the forced update is proved by the `AppUpdate` and interceptor suites (Phase 7 notes) |
+
+The API's sign-in throttle refused a run that signed in many times in a minute; the throwaway API was restarted between sign-ins. Not checked: the insecure-connection banner at large text (everything ran on `localhost`), Safari and the iPhone.

@@ -1,6 +1,8 @@
 // Table-driven tests for the validation record policy (T110, SEC-010). Each bad line is one rule.
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { checkValidationRecord } from './validation-record.mjs';
+import { RECORDS, checkValidationRecord } from './validation-record.mjs';
 
 const CLEAN = ['## Results', '', '| Check | Result |', '|---|---|', '| Version | pass (0.0.4+dev) |', '', '## Cleanup (SEC-010)', '', '| Item | Done |', '|---|---|', '| Stack stopped | yes |'].join('\n');
 
@@ -21,5 +23,62 @@ describe('validation record policy', () => {
     // then
     if (expected === null) expect(findings).toEqual([]);
     else expect(findings.some((finding) => finding.includes(expected))).toBe(true);
+  });
+});
+
+// Quickstart §7 of the sign-in feature. Every value below is synthetic.
+const SESSION_SHAPE = 'A1b2-C3d4_'.repeat(5).slice(0, 43);
+
+describe('validation record policy: credentials', () => {
+  const EMAIL = 'email-shaped text';
+  const ASSIGNMENT = 'a credential or header assignment';
+  const BEARER = 'a bearer value or a session credential';
+
+  it.each([
+    { name: 'an email', input: 'signed in as nome@example.com', output: EMAIL },
+    { name: 'an email in capitals', input: 'NOME+1@EXAMPLE.CO', output: EMAIL },
+    { name: 'a password', input: 'password: synthetic', output: ASSIGNMENT },
+    { name: 'a senha', input: 'SENHA = synthetic', output: ASSIGNMENT },
+    { name: 'a cookie', input: 'Cookie: a=b', output: ASSIGNMENT },
+    { name: 'a set-cookie header', input: 'set-cookie:a=b', output: ASSIGNMENT },
+    { name: 'an authorization header', input: 'Authorization: synthetic', output: ASSIGNMENT },
+    { name: 'a token', input: 'token=synthetic', output: ASSIGNMENT },
+    { name: 'an access token', input: 'access_token: synthetic', output: ASSIGNMENT },
+    { name: 'a refresh token', input: 'Refresh-Token = synthetic', output: ASSIGNMENT },
+    { name: 'a bearer value', input: 'sent Bearer abc.def-123', output: BEARER },
+    { name: 'a session value alone', input: SESSION_SHAPE, output: BEARER },
+    { name: 'a session value in a cell', input: `| ${SESSION_SHAPE} |`, output: BEARER },
+  ])('given $name, then its line and rule are reported without the value', ({ input, output }) => {
+    // given
+    const text = `${CLEAN}\n${input}`;
+    // when
+    const findings = checkValidationRecord(text);
+    // then
+    expect(findings).toEqual([`line ${text.split('\n').length} holds ${output}`]);
+  });
+
+  it.each([
+    { name: 'the words without a value', input: 'no password, cookie, token or real email' },
+    { name: 'a 42-character value', input: SESSION_SHAPE.slice(1) },
+    { name: 'a 44-character value', input: `${SESSION_SHAPE}x` },
+    { name: 'a result note', input: '| Cookie cleared | pass |' },
+  ])('given $name, then nothing is reported', ({ input }) => {
+    // given / when / then
+    expect(checkValidationRecord(`${CLEAN}\n${input}`)).toEqual([]);
+  });
+
+  it('given the records, then both features are checked', () => {
+    // given / when / then
+    expect(RECORDS).toEqual([
+      'specs/001-installable-pwa-shell/validation.md',
+      'specs/002-email-password-sign-in/validation.md',
+    ]);
+  });
+
+  it.each(RECORDS)('given %s as committed, then it passes', (record) => {
+    // given
+    const text = readFileSync(fileURLToPath(new URL(`../../${record}`, import.meta.url)), 'utf8');
+    // when / then
+    expect(checkValidationRecord(text)).toEqual([]);
   });
 });
