@@ -24,6 +24,9 @@ export const CHECK_INTERVAL_MS = 5_000;
 @Injectable({ providedIn: 'root' })
 export class AppUpdate {
   readonly state = signal<UpdateState>('idle');
+  // A forced update is under way; an open confirmation closes without submitting (FR-032).
+  // The forced update itself sets it (research R-07).
+  readonly forcing = signal(false);
 
   private readonly swUpdate = inject(SwUpdate);
   private readonly unsaved = inject(UnsavedWork);

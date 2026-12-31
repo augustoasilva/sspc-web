@@ -5,7 +5,7 @@ import { Subject } from 'rxjs';
 import { SwUpdate, UnrecoverableStateEvent, VersionEvent } from '@angular/service-worker';
 import { provideRouter } from '@angular/router';
 import { Connectivity } from '@sspc/core/connectivity';
-import type { AuthStatus, SignInResult } from '@sspc/core/auth/auth';
+import type { AuthStatus, SignInResult, SignOutOutcome } from '@sspc/core/auth/auth';
 import type { SavedUser } from '@sspc/core/auth/auth-meta';
 
 // Controllable stand-in for Angular's SwUpdate.
@@ -211,6 +211,26 @@ export class FakeAuth {
 
   refreshPrefill(): Promise<void> {
     this.prefillRefreshes += 1;
+    return Promise.resolve();
+  }
+
+  needsWarning = false;
+  signOutCalls = 0;
+  recheckCalls = 0;
+  // Settles when the test calls this.
+  finishSignOut: (outcome: SignOutOutcome) => void = () => undefined;
+
+  signOutNeedsWarning(): Promise<boolean> {
+    return Promise.resolve(this.needsWarning);
+  }
+
+  signOut(): Promise<SignOutOutcome> {
+    this.signOutCalls += 1;
+    return new Promise<SignOutOutcome>((resolve) => (this.finishSignOut = resolve));
+  }
+
+  recheck(): Promise<void> {
+    this.recheckCalls += 1;
     return Promise.resolve();
   }
 

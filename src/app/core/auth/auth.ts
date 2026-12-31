@@ -10,6 +10,7 @@ import { Connectivity } from '../connectivity';
 import { SecureContext } from '../secure-context';
 import { TypingPause } from '../typing-pause';
 import { UnsavedWork } from '../unsaved-work';
+import { AUTH_CHANNEL } from './auth-channel';
 import { AuthMeta, SavedUser } from './auth-meta';
 import { isRouteIn, validateReturnPath } from './return-path';
 
@@ -25,7 +26,11 @@ export type SignInResult =
   // Another sign-in is in flight.
   | { outcome: 'ignored' };
 
+// `signed-out` only when the server confirmed it; `ignored` while another is under way.
+export type SignOutOutcome = 'signed-out' | 'offline' | 'save-blocked' | 'failed' | 'ignored';
+
 export const LOGIN_TIMEOUT_MS = 20_000;
+export const LOGOUT_TIMEOUT_MS = 15_000;
 export const ME_TIMEOUT_MS = 10_000;
 // The least time between the starts of two confirmations (FR-011).
 export const CONFIRM_SPACING_MS = 30_000;
@@ -41,6 +46,7 @@ export class Auth {
   private readonly destroyRef = inject(DestroyRef);
   // Injected at start-up with this service, so that it sees every keystroke.
   private readonly typingPause = inject(TypingPause);
+  private readonly channel = inject(AUTH_CHANNEL);
 
   private readonly statusState = signal<AuthStatus>('restoring');
   private readonly userState = signal<SavedUser | null>(null);
@@ -55,13 +61,17 @@ export class Auth {
   readonly confirmed = this.confirmedState.asReadonly();
   readonly ending = this.endingState.asReadonly();
   readonly generation = this.generationState.asReadonly();
-  // A session end is waiting because typed text could not be saved (FR-016a).
+  // A session end or a sign-out is held up because typed text could not be saved (FR-016a).
   readonly saveBlocked = this.saveBlockedState.asReadonly();
   // The address of the session the server ended, while its 24 hours last (FR-019).
   readonly prefillEmail = this.prefillState.asReadonly();
 
   private restoring: Promise<void> | undefined;
   private signingIn = false;
+  private signingOut = false;
+  // The session end under way, and the logout that has been sent.
+  private endingRun: Promise<void> = Promise.resolve();
+  private sentSignOut: Promise<unknown> | undefined;
   private sessionExpired = false;
   private held = false;
   private releaseWaiters: (() => void)[] = [];
@@ -131,27 +141,59 @@ export class Auth {
 
   // The server no longer accepts the session: save what was typed, drop the identity and ask
   // to sign in again. `generation` is the session the refused request was sent in.
-  async sessionEnded(generation = this.generationState()): Promise<void> {
-    if (this.endingState() || this.statusState() !== 'authenticated') return;
-    if (generation !== this.generationState()) return;
-    this.endingState.set(true);
+  sessionEnded(generation = this.generationState()): Promise<void> {
+    if (this.endingState() || this.statusState() !== 'authenticated') return Promise.resolve();
+    if (generation !== this.generationState()) return Promise.resolve();
+    return this.end(() => this.endSession());
+  }
+
+  // Asked when another view signed out or this page came back from the back-forward cache:
+  // does the saved copy still name the person shown? It makes no request.
+  async recheck(): Promise<void> {
+    await this.restore();
+    const shown = this.userState();
+    if (!shown || this.endingState()) return;
+    let saved: SavedUser | null;
     try {
-      await this.saveTypedText();
-      const user = this.userState();
-      this.generationState.update((current) => current + 1);
-      if (user) await this.forget(user);
-      await this.refreshPrefill();
-      // What was typed while the records were written.
-      await this.saveTypedText();
-      this.sessionExpired = true;
-      this.unsaved.setOwner(null);
-      this.userState.set(null);
-      this.confirmedState.set(false);
-      this.statusState.set('unauthenticated');
-      await this.router.navigateByUrl('/entrar', { replaceUrl: true });
-    } finally {
-      this.endingState.set(false);
+      saved = await this.meta.readUser();
+    } catch {
+      return;
     }
+    if (saved?.id === shown.id || this.endingState()) return;
+    await this.end(() => this.leave(saved));
+  }
+
+  // Queried at the moment of the request (FR-024).
+  signOutNeedsWarning(): Promise<boolean> {
+    return this.unsaved.hasUnsynced();
+  }
+
+  // Signs out only with the server's confirmation; the outbox is never touched (FR-023).
+  async signOut(): Promise<SignOutOutcome> {
+    if (this.signingOut || this.endingState() || this.statusState() !== 'authenticated') {
+      return 'ignored';
+    }
+    if (!this.connectivity.online()) return 'offline';
+    this.signingOut = true;
+    try {
+      this.saveBlockedState.set(false);
+      await this.typingPause.idle();
+      if ((await this.unsaved.flushAll()).length) {
+        this.saveBlockedState.set(true);
+        return 'save-blocked';
+      }
+      const sent = this.logOut();
+      this.sentSignOut = sent;
+      return await sent;
+    } finally {
+      this.sentSignOut = undefined;
+      this.signingOut = false;
+    }
+  }
+
+  // Resolves once a logout already sent has finished and its cleanup has run (FR-032).
+  async settleSignOut(): Promise<void> {
+    await this.sentSignOut?.catch(() => undefined);
   }
 
   retrySessionEnd(): void {
@@ -240,6 +282,79 @@ export class Auth {
     }
   }
 
+  // The single flight of everything that ends the local session.
+  private end(steps: () => Promise<void>): Promise<void> {
+    this.endingState.set(true);
+    return (this.endingRun = steps().finally(() => this.endingState.set(false)));
+  }
+
+  private async endSession(): Promise<void> {
+    await this.saveTypedText();
+    // A sign-out confirmed meanwhile has already removed everything.
+    if (this.statusState() !== 'authenticated') return;
+    const user = this.userState();
+    this.generationState.update((current) => current + 1);
+    if (user) await this.forget(user);
+    await this.refreshPrefill();
+    // What was typed while the records were written.
+    await this.saveTypedText();
+    this.sessionExpired = true;
+    await this.showSignIn();
+  }
+
+  // The saved copy no longer names the person shown; `next` is who it names now.
+  private async leave(next: SavedUser | null): Promise<void> {
+    await this.saveTypedText();
+    if (next) {
+      this.establish(next);
+      return;
+    }
+    this.generationState.update((current) => current + 1);
+    await this.refreshPrefill();
+    await this.showSignIn();
+  }
+
+  private async showSignIn(): Promise<void> {
+    this.unsaved.setOwner(null);
+    this.userState.set(null);
+    this.confirmedState.set(false);
+    this.statusState.set('unauthenticated');
+    await this.router.navigateByUrl('/entrar', { replaceUrl: true });
+  }
+
+  private async logOut(): Promise<SignOutOutcome> {
+    try {
+      const response = await firstValueFrom(
+        this.http
+          .post('/api/v1/auth/logout', {}, { observe: 'response' })
+          .pipe(timeout(LOGOUT_TIMEOUT_MS)),
+      );
+      if (response.status !== 204 || isRedirected(response)) return 'failed';
+    } catch {
+      return 'failed';
+    }
+    await this.clearSignedOut();
+    return 'signed-out';
+  }
+
+  // After the server's `204`: nothing that names the person stays on the device (FR-026).
+  private async clearSignedOut(): Promise<void> {
+    await this.endingRun.catch(() => undefined);
+    this.generationState.update((current) => current + 1);
+    for (const remove of [
+      () => this.meta.removeUser(),
+      () => this.meta.removeLastEmail(),
+      () => this.meta.removeReturnTo(),
+    ]) {
+      await remove().catch(() => undefined);
+    }
+    await this.refreshPrefill();
+    await this.unsaved.flushAll();
+    this.sessionExpired = false;
+    this.channel?.postMessage('signed-out');
+    await this.showSignIn();
+  }
+
   // One request at a time: a second caller shares the one in flight.
   private check(timeoutMs: number): Promise<void> {
     return (this.checking ??= this.applyIdentity(timeoutMs).finally(() => {
@@ -251,7 +366,10 @@ export class Auth {
     this.lastCheckStart = Date.now();
     const generation = this.generationState();
     const stale = () =>
-      generation !== this.generationState() || this.signingIn || this.endingState();
+      generation !== this.generationState() ||
+      this.signingIn ||
+      this.signingOut ||
+      this.endingState();
     try {
       const user = await this.fetchMe(timeoutMs);
       if (!user || stale()) return;

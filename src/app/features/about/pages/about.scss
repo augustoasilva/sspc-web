@@ -127,6 +127,22 @@
   color: var(--sspc-color-on-surface);
 }
 
+.sspc-about__account {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(var(--sspc-spacing-base) * 3);
+
+  sspc-banner {
+    align-self: stretch;
+  }
+}
+
+.sspc-about__sign-out-icon {
+  width: calc(var(--sspc-spacing-base) * 5);
+  height: calc(var(--sspc-spacing-base) * 5);
+}
+
 .sspc-about__footer {
   display: flex;
   flex-direction: column;

@@ -7,6 +7,7 @@ import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { useFakeDb } from '@sspc/testing/fake-db';
 import {
+  FakeBroadcast,
   FakeConnectivity,
   FakeSecureContext,
   FakeTypingPause,
@@ -18,6 +19,7 @@ import { SecureContext } from '../secure-context';
 import { TypingPause } from '../typing-pause';
 import { UnsavedWork } from '../unsaved-work';
 import { Auth, SignInResult } from './auth';
+import { AUTH_CHANNEL } from './auth-channel';
 import { AuthMeta, PREFILL_TTL_MS } from './auth-meta';
 
 const LOGIN = '/api/v1/auth/login';
@@ -1035,5 +1037,273 @@ describe('Auth session end', () => {
     expect(await counted).toBe(false);
     expect(await work.hasUnsynced()).toBe(false);
     expect(await db().outbox.count()).toBe(1);
+  });
+});
+
+// Sign-out (FR-023 to FR-027, research R-09).
+describe('Auth sign-out', () => {
+  const db = useFakeDb((options) => new SspcDb(options));
+  const LOGOUT = '/api/v1/auth/logout';
+  let connectivity: FakeConnectivity;
+  let channel: FakeBroadcast<string>;
+  let pause: FakeTypingPause;
+  let router: Router;
+  let work: UnsavedWork;
+  let http: HttpTestingController;
+  let navigate: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    connectivity = new FakeConnectivity();
+    channel = new FakeBroadcast<string>();
+    pause = new FakeTypingPause();
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([
+          { path: '', children: [] },
+          { path: 'sobre', children: [] },
+          { path: 'entrar', children: [] },
+        ]),
+        { provide: SSPC_DB, useFactory: db },
+        { provide: Connectivity, useValue: connectivity },
+        { provide: SecureContext, useValue: new FakeSecureContext() },
+        { provide: TypingPause, useValue: pause },
+        { provide: AUTH_CHANNEL, useValue: channel },
+      ],
+    });
+    http = TestBed.inject(HttpTestingController);
+    router = TestBed.inject(Router);
+    work = TestBed.inject(UnsavedWork);
+  });
+
+  afterEach(() => {
+    TestBed.resetTestingModule();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  const settle = async () => {
+    for (let i = 0; i < 30; i += 1) await turn();
+  };
+  const pauses = async () => {
+    for (let i = 0; i < 4; i += 1) {
+      pause.resolve();
+      await settle();
+    }
+  };
+  const saved = async (key: string) => (await db().meta.get(key))?.value;
+
+  async function signedIn(): Promise<Auth> {
+    await db().meta.put({ key: 'user', value: me });
+    await db().outbox.add({ id: '1', ownerId: me.id });
+    const auth = TestBed.inject(Auth);
+    await auth.restore();
+    await router.navigateByUrl('/sobre');
+    navigate = vi.spyOn(router, 'navigateByUrl') as unknown as ReturnType<typeof vi.fn>;
+    return auth;
+  }
+
+  async function send(auth: Auth) {
+    const outcome = auth.signOut();
+    await pauses();
+    return { outcome, request: http.expectOne(LOGOUT) };
+  }
+
+  const expectKept = async (auth: Auth) => {
+    expect(auth.status()).toBe('authenticated');
+    expect(await saved('user')).toEqual(me);
+    expect(navigate).not.toHaveBeenCalled();
+    expect(channel.posted).toEqual([]);
+  };
+
+  const expectCleared = async (auth: Auth) => {
+    expect(await db().meta.toArray()).toEqual([]);
+    expect(auth.status()).toBe('unauthenticated');
+    expect(auth.user()).toBeNull();
+    expect(auth.prefillEmail()).toBeNull();
+    expect(auth.takeSessionEnded()).toBe(false);
+    expect(await work.hasUnsynced()).toBe(false);
+    expect(await db().outbox.count()).toBe(1);
+    expect(router.url).toBe('/entrar');
+  };
+
+  it('given the device is offline, then nothing is sent and it says offline', async () => {
+    // given
+    const auth = await signedIn();
+    connectivity.setOnline(false);
+    // when
+    const outcome = await auth.signOut();
+    // then
+    expect(outcome).toBe('offline');
+    http.expectNone(LOGOUT);
+    await expectKept(auth);
+  });
+
+  it('given a sign-out, then an empty JSON body is posted', async () => {
+    // given
+    const auth = await signedIn();
+    // when
+    const { request } = await send(auth);
+    // then
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual({});
+    expect(request.request.detectContentTypeHeader()).toBe('application/json');
+  });
+
+  it('given 204, then identity, prefill and return path go and the work stays', async () => {
+    // given
+    const auth = await signedIn();
+    const meta = TestBed.inject(AuthMeta);
+    await meta.saveLastEmail(me.email);
+    await meta.saveReturnTo('/sobre', me.id);
+    const { outcome, request } = await send(auth);
+    expect(auth.status()).toBe('authenticated');
+    // when
+    request.flush(null, { status: 204, statusText: 'x' });
+    // then
+    expect(await outcome).toBe('signed-out');
+    await expectCleared(auth);
+    expect(navigate).toHaveBeenCalledWith('/entrar', { replaceUrl: true });
+    expect(channel.posted).toEqual(['signed-out']);
+  });
+
+  it.each([
+    { name: 'given 200', input: 200 },
+    { name: 'given 401', input: 401 },
+    { name: 'given 403', input: 403 },
+    { name: 'given 415', input: 415 },
+    { name: 'given 500', input: 500 },
+    { name: 'given 503', input: 503 },
+    { name: 'given no connection to the server', input: 'network' as const },
+    { name: 'given no answer in 15 seconds', input: 'timeout' as const },
+  ])('$name, then nothing changes and it can be repeated', async ({ input }) => {
+    // given
+    const auth = await signedIn();
+    if (input === 'timeout') {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    }
+    const { outcome, request } = await send(auth);
+    // when
+    if (input === 'network') request.error(new ProgressEvent('error'));
+    else if (input === 'timeout') {
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(request.cancelled).toBe(true);
+      vi.useRealTimers();
+    } else request.flush(null, { status: input, statusText: 'x' });
+    // then
+    expect(await outcome).toBe('failed');
+    await expectKept(auth);
+    const again = await send(auth);
+    again.request.flush(null, { status: 204, statusText: 'x' });
+    expect(await again.outcome).toBe('signed-out');
+  });
+
+  it.each([
+    { name: 'given a dirty source with no save routine', input: 'absent' as const },
+    { name: 'given a dirty source whose save fails', input: 'reject' as const },
+  ])('$name, then nothing is sent until a retry can save', async ({ input }) => {
+    // given
+    const auth = await signedIn();
+    const source = new FakeUnsavedSource(input);
+    TestBed.runInInjectionContext(() => work.register(source));
+    // when
+    const blocked = auth.signOut();
+    await pauses();
+    // then
+    expect(await blocked).toBe('save-blocked');
+    expect(auth.saveBlocked()).toBe(true);
+    expect(auth.ending()).toBe(false);
+    expect(source.dirty()).toBe(true);
+    http.expectNone(LOGOUT);
+    await expectKept(auth);
+    // and once the text is safe it goes through
+    source.dirty.set(false);
+    const retried = await send(auth);
+    expect(auth.saveBlocked()).toBe(false);
+    retried.request.flush(null, { status: 204, statusText: 'x' });
+    expect(await retried.outcome).toBe('signed-out');
+  });
+
+  it('given a sign-out in flight, then another is ignored', async () => {
+    // given
+    const auth = await signedIn();
+    await send(auth);
+    // when
+    const second = await auth.signOut();
+    // then
+    expect(second).toBe('ignored');
+    http.expectNone(LOGOUT);
+  });
+
+  it('given a protected 401 during the sign-out, then the session ends and 204 still clears', async () => {
+    // given
+    const auth = await signedIn();
+    const { outcome, request } = await send(auth);
+    // when
+    void auth.sessionEnded();
+    await pauses();
+    expect(auth.status()).toBe('unauthenticated');
+    request.flush(null, { status: 204, statusText: 'x' });
+    // then
+    expect(await outcome).toBe('signed-out');
+    await pauses();
+    await expectCleared(auth);
+  });
+
+  it('given a me answer during the sign-out, then it is discarded', async () => {
+    // given
+    const auth = await signedIn();
+    const { outcome, request } = await send(auth);
+    void auth.confirm();
+    await turn();
+    const late = http.expectOne(ME);
+    // when
+    request.flush(null, { status: 204, statusText: 'x' });
+    await outcome;
+    late.flush(me);
+    await settle();
+    // then
+    await expectCleared(auth);
+  });
+
+  it('given no sign-out is pending, then settling resolves at once', async () => {
+    // given
+    const auth = await signedIn();
+    // when / then
+    await expect(auth.settleSignOut()).resolves.toBeUndefined();
+  });
+
+  it.each([
+    { name: 'given the logout answers 204', input: 204, output: 'unauthenticated' },
+    { name: 'given the logout fails', input: 500, output: 'authenticated' },
+  ])('$name, then settling resolves after its cleanup', async ({ input, output }) => {
+    // given
+    const auth = await signedIn();
+    const { request } = await send(auth);
+    let status: string | undefined;
+    const settled = auth.settleSignOut().then(() => (status = auth.status()));
+    await settle();
+    expect(status).toBeUndefined();
+    // when
+    request.flush(null, { status: input, statusText: 'x' });
+    await settled;
+    // then
+    expect(status).toBe(output);
+    if (input === 204) expect(await db().meta.toArray()).toEqual([]);
+  });
+
+  it.each([
+    { name: 'given rows of this account', input: 'u1', output: true },
+    { name: 'given rows of another account only', input: 'u2', output: false },
+  ])('$name, then the warning is needed: $output', async ({ input, output }) => {
+    // given
+    await db().meta.put({ key: 'user', value: { ...me, id: input } });
+    await db().outbox.add({ id: '1', ownerId: 'u1' });
+    const auth = TestBed.inject(Auth);
+    await auth.restore();
+    // when / then
+    expect(await auth.signOutNeedsWarning()).toBe(output);
   });
 });

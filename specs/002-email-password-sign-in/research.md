@@ -235,6 +235,15 @@ Rejected: a separate "owner" table (needless); storing the email next to kept wo
 
 Order: (1) offline or no connection reported → message, nothing else (D-08); (2) unsynced work → dialog; "Cancelar", Escape or scrim keep everything; (3) confirmed or nothing unsynced → finish any required durable save, then send `POST /auth/logout` with `{}`; (4) only on `204` clear `meta.user`, `meta.lastEmail`, `meta.returnTo`, set `unauthenticated`, `navigateByUrl('/entrar', {replaceUrl: true})`; on any other outcome the person stays signed in, with the "could not sign out" message and a retry (FR-023). `204` is accepted as "no live session remains" because logout answers `204` in every case (R-04). The `outbox` is untouched. While the dialog is open, a `canDeactivate` guard on the About route turns the back gesture into "Cancelar" (FR-025), because `SspcDialog` handles only Escape and the scrim. Rejected: clearing the cache first and calling the server after (a failed call would leave a signed-in cookie with no saved identity).
 
+### Implementation notes (tasks Phase 6, 2026-12-31)
+
+- The owner approved the G-1c dialog, and chose the borderless `ghost` button for "Sair da conta" in both themes, as `DESIGN.md` has it, over the outlined pill of the dark Stitch screen.
+- The sign-out messages are `SspcBanner`s with no action above the button; the button itself repeats. The save-blocked one has the data-model copy.
+- `AppUpdate.forcing` exists and About obeys it; T056 sets it.
+- The router uses `canceledNavigationResolution: 'computed'`, so that a back gesture refused by the open dialog leaves the history as it was.
+- A sign-out tells the other open views over a `BroadcastChannel`; each saves its typed text before it clears. A page restored from the back-forward cache checks the saved identity itself, and is hidden from `pagehide` until then.
+- Quickstart 2.5, 2.6 and 5.1 to 5.3 passed in headless Chromium against the development server and a throwaway API, 3.7 on the production build. That browser did not use its back-forward cache, so the restored-page case is proved by `private-view.spec.ts` only. Not checked: the iPhone, its back gesture included.
+
 ## R-10 Service worker and the API (Decision, Verified)
 
 - `ngsw-config.json` has no `dataGroups` today and keeps none (an existing test asserts the key is absent; it stays). The Angular worker caches only `GET` and `HEAD`, so the login and logout `POST`s are never stored; the real risk is a broad `dataGroup` for `GET /api/v1/me`.

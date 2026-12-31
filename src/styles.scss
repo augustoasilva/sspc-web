@@ -69,3 +69,8 @@ p {
     scroll-behavior: auto !important;
   }
 }
+
+// Private content is hidden while a page is frozen or being rechecked (FR-026).
+.sspc-veiled sspc-root {
+  visibility: hidden;
+}
