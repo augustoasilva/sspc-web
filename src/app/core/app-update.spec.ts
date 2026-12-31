@@ -4,7 +4,17 @@
 import { WritableSignal, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { SwUpdate } from '@angular/service-worker';
-import { FakeSwUpdate } from '@sspc/testing/fakes';
+import {
+  FakeAuth,
+  FakeConnectivity,
+  FakeSwUpdate,
+  FakeTypingPause,
+  FakeUnsavedSource,
+} from '@sspc/testing/fakes';
+import { APP_BUILD_INFO } from './app-version';
+import { Auth } from './auth/auth';
+import { Connectivity } from './connectivity';
+import { TypingPause } from './typing-pause';
 import { UnsavedWork } from './unsaved-work';
 import { AppUpdate, CHECK_INTERVAL_MS, RELOAD_PAGE, UpdateState } from './app-update';
 
@@ -28,6 +38,7 @@ function setup(options: { unsaved?: boolean; enabled?: boolean; activateResult?:
     providers: [
       { provide: SwUpdate, useValue: swUpdate },
       { provide: RELOAD_PAGE, useValue: reload },
+      { provide: Auth, useValue: new FakeAuth() },
     ],
   });
   // A dirty source is registered as the input of the editor would be (A-004).
@@ -274,5 +285,453 @@ describe('AppUpdate', () => {
     window.dispatchEvent(new Event('online'));
     // then
     expect(s.swUpdate.checkCount).toBe(2);
+  });
+});
+
+// The forced update after a `426` (FR-028 to FR-032, research R-07), and the save before the
+// optional one applies.
+describe('AppUpdate with typed text', () => {
+  const KEY = 'sspc.update.attempt';
+  const WINDOW = 10 * 60_000;
+  let swUpdate: FakeSwUpdate;
+  let auth: FakeAuth;
+  let pause: FakeTypingPause;
+  let connectivity: FakeConnectivity;
+  let reload: ReturnType<typeof vi.fn>;
+
+  function make(options: { enabled?: boolean; version?: string } = {}): AppUpdate {
+    if (options.enabled === false) (swUpdate as { isEnabled: boolean }).isEnabled = false;
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: SwUpdate, useValue: swUpdate },
+        { provide: RELOAD_PAGE, useValue: reload },
+        { provide: Auth, useValue: auth },
+        { provide: TypingPause, useValue: pause },
+        { provide: Connectivity, useValue: connectivity },
+        { provide: APP_BUILD_INFO, useValue: { version: options.version ?? '1.0.0' } },
+      ],
+    });
+    return TestBed.inject(AppUpdate);
+  }
+
+  const source = (result: 'resolve' | 'reject' | 'absent') => {
+    const made = new FakeUnsavedSource(result);
+    TestBed.runInInjectionContext(() => TestBed.inject(UnsavedWork).register(made));
+    return made;
+  };
+  // Lets the flow run, ending every typing pause it meets.
+  const run = async () => {
+    for (let i = 0; i < 8; i += 1) {
+      pause.resolve();
+      await vi.advanceTimersByTimeAsync(0);
+    }
+  };
+  const record = () => JSON.parse(localStorage.getItem(KEY) ?? 'null');
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000_000);
+    localStorage.clear();
+    swUpdate = new FakeSwUpdate();
+    auth = new FakeAuth();
+    pause = new FakeTypingPause();
+    connectivity = new FakeConnectivity();
+    reload = vi.fn();
+  });
+
+  afterEach(() => {
+    TestBed.resetTestingModule();
+    localStorage.clear();
+    vi.useRealTimers();
+  });
+
+  describe('optional update', () => {
+    async function confirmed(result: 'resolve' | 'reject' | 'absent') {
+      const update = make();
+      const text = source(result);
+      swUpdate.emitVersionReady();
+      update.tap();
+      update.confirm();
+      await run();
+      return { update, text };
+    }
+
+    it('given a source that can save, when confirmed, then it saves before reloading', async () => {
+      // given / when
+      const { text } = await confirmed('resolve');
+      // then
+      expect(text.dirty()).toBe(false);
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it('given a source with no save routine, when confirmed, then it applies', async () => {
+      // given / when
+      await confirmed('absent');
+      // then
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it('given a failed save, when confirmed, then nothing reloads and tapping asks again', async () => {
+      // given / when
+      const { update, text } = await confirmed('reject');
+      // then
+      expect(update.state()).toBe('ready');
+      expect(update.saveBlocked()).toBe(true);
+      expect(swUpdate.activateCount).toBe(0);
+      expect(reload).not.toHaveBeenCalled();
+      // when
+      update.tap();
+      // then
+      expect(update.saveBlocked()).toBe(false);
+      expect(update.state()).toBe('confirming');
+      // and confirming saves again
+      text.flushResult = 'resolve';
+      update.confirm();
+      await run();
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it('given a failed save and then no unsaved text, when tapped, then it applies at once', async () => {
+      // given
+      const { update, text } = await confirmed('reject');
+      text.dirty.set(false);
+      // when
+      update.tap();
+      await run();
+      // then
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('given a 426, then the update is announced and the session end held at once', () => {
+    // given
+    const update = make();
+    // when
+    void update.forceUpdate();
+    // then
+    expect(update.state()).toBe('forcing');
+    expect(update.forcing()).toBe(true);
+    expect(update.forced()).toBe(true);
+    expect(auth.holds).toBe(1);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('given someone typing, then nothing starts until the pause and the save', async () => {
+    // given
+    const update = make();
+    const text = source('resolve');
+    const before = swUpdate.checkCount;
+    // when
+    void update.forceUpdate();
+    await vi.advanceTimersByTimeAsync(30_000);
+    // then
+    expect(swUpdate.checkCount).toBe(before);
+    expect(text.dirty()).toBe(true);
+    // when the pause comes
+    await run();
+    // then
+    expect(text.dirty()).toBe(false);
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(auth.releases).toBe(0);
+  });
+
+  it('given text typed during the download, then it is saved before the restart', async () => {
+    // given
+    const update = make();
+    swUpdate.checkResult = 'hang';
+    void update.forceUpdate();
+    await run();
+    const text = source('resolve');
+    // when
+    swUpdate.finishCheck(true);
+    await run();
+    // then
+    expect(text.dirty()).toBe(false);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('given several 426 answers at once, then one update runs', async () => {
+    // given
+    const update = make();
+    // when
+    void update.forceUpdate();
+    void update.forceUpdate();
+    await run();
+    void update.forceUpdate();
+    await run();
+    // then
+    expect(auth.holds).toBe(1);
+    expect(swUpdate.activateCount).toBe(1);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('given a newer build, then the record precedes the fetch and the reload', async () => {
+    // given
+    const update = make();
+    swUpdate.checkResult = 'hang';
+    // when
+    void update.forceUpdate();
+    await run();
+    // then
+    expect(record()).toEqual({ version: '1.0.0', at: 1_000_000, awaitingGatedResponse: false });
+    reload.mockImplementation(() => expect(record().awaitingGatedResponse).toBe(true));
+    swUpdate.finishCheck(true);
+    await run();
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('given a build already downloaded, then it is applied without a new download', async () => {
+    // given
+    const update = make();
+    swUpdate.emitVersionReady();
+    swUpdate.checkResult = false;
+    // when
+    void update.forceUpdate();
+    await run();
+    // then
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { name: 'given no newer build', input: false as const, output: 'failed-no-newer' },
+    { name: 'given a download the worker gave up on', input: 'unreachable' as const, output: 'failed' },
+    { name: 'given a rejected check', input: 'reject' as const, output: 'failed' },
+  ])('$name, then the state is $output with no reload', async ({ input, output }) => {
+    // given
+    const update = make();
+    swUpdate.checkResult = input;
+    // when
+    void update.forceUpdate();
+    await run();
+    // then
+    expect(update.state()).toBe(output);
+    expect(update.forcing()).toBe(false);
+    expect(auth.releases).toBe(1);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('given a rejected activation, then the state is failed', async () => {
+    // given
+    const update = make();
+    swUpdate.activateResult = 'reject';
+    // when
+    void update.forceUpdate();
+    await run();
+    // then
+    expect(update.state()).toBe('failed');
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('given no answer in 45 seconds, then it fails and a late result never reloads', async () => {
+    // given
+    const update = make();
+    swUpdate.checkResult = 'hang';
+    void update.forceUpdate();
+    await run();
+    // when
+    await vi.advanceTimersByTimeAsync(45_000);
+    // then
+    expect(update.state()).toBe('failed');
+    swUpdate.finishCheck(true);
+    await run();
+    expect(swUpdate.activateCount).toBe(0);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('given an offline device, then nothing is fetched and reconnecting retries', async () => {
+    // given
+    const update = make();
+    connectivity.setOnline(false);
+    void update.forceUpdate();
+    await run();
+    expect(update.state()).toBe('failed');
+    expect(record()).toBeNull();
+    // when
+    connectivity.setOnline(true);
+    window.dispatchEvent(new Event('online'));
+    await run();
+    // then
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { name: 'given the device is online at the end of the window', input: true, output: 1 },
+    { name: 'given the device is offline at the end of the window', input: false, output: 0 },
+  ])('$name, then the one scheduled retry reloads $output times', async ({ input, output }) => {
+    // given a failed download
+    const update = make();
+    swUpdate.checkResult = 'unreachable';
+    void update.forceUpdate();
+    await run();
+    swUpdate.checkResult = true;
+    const checks = swUpdate.checkCount;
+    // when it reconnects twice inside the window
+    for (let i = 0; i < 2; i += 1) {
+      await vi.advanceTimersByTimeAsync(60_000);
+      window.dispatchEvent(new Event('online'));
+      await run();
+    }
+    // then nothing starts
+    expect(swUpdate.checkCount).toBeLessThanOrEqual(checks + 2);
+    expect(swUpdate.activateCount).toBe(0);
+    expect(update.state()).toBe('failed');
+    // when the window ends
+    connectivity.setOnline(input);
+    await vi.advanceTimersByTimeAsync(WINDOW - 120_000);
+    await run();
+    // then
+    expect(reload).toHaveBeenCalledTimes(output);
+    expect(swUpdate.activateCount).toBe(output);
+  });
+
+  it.each([
+    { name: 'given a recent attempt of this version', input: '1.0.0', output: 0 },
+    { name: 'given a recent attempt of another version', input: '0.9.0', output: 1 },
+  ])('$name, then $output automatic attempt runs', async ({ input, output }) => {
+    // given
+    localStorage.setItem(
+      KEY,
+      JSON.stringify({ version: input, at: 999_000, awaitingGatedResponse: false }),
+    );
+    const update = make();
+    // when
+    void update.forceUpdate();
+    await run();
+    // then
+    expect(reload).toHaveBeenCalledTimes(output);
+  });
+
+  it('given an old attempt of this version, then it tries again', async () => {
+    // given
+    localStorage.setItem(
+      KEY,
+      JSON.stringify({ version: '1.0.0', at: 1_000_000 - WINDOW, awaitingGatedResponse: false }),
+    );
+    const update = make();
+    // when
+    void update.forceUpdate();
+    await run();
+    // then
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('given a reload that is still refused, then automatic attempts stop until a manual retry', async () => {
+    // given the record the previous version left
+    localStorage.setItem(
+      KEY,
+      JSON.stringify({ version: '0.9.0', at: 999_000, awaitingGatedResponse: true }),
+    );
+    const update = make();
+    // when
+    void update.forceUpdate();
+    await run();
+    // then
+    expect(update.state()).toBe('failed-no-newer');
+    expect(reload).not.toHaveBeenCalled();
+    expect(record()).toEqual({ version: '1.0.0', at: 1_000_000, awaitingGatedResponse: false });
+    // and not even after the window
+    await vi.advanceTimersByTimeAsync(WINDOW * 2);
+    window.dispatchEvent(new Event('online'));
+    void update.forceUpdate();
+    await run();
+    expect(reload).not.toHaveBeenCalled();
+    // when
+    update.retryForcedUpdate();
+    await run();
+    // then
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('given no newer build, when retried by hand, then one more attempt runs', async () => {
+    // given
+    const update = make();
+    swUpdate.checkResult = false;
+    void update.forceUpdate();
+    await run();
+    // when
+    swUpdate.checkResult = true;
+    update.retryForcedUpdate();
+    expect(update.state()).toBe('forcing');
+    await run();
+    // then
+    expect(auth.holds).toBe(2);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('given a gated response after the reload, then the pending check is cleared', async () => {
+    // given
+    localStorage.setItem(
+      KEY,
+      JSON.stringify({ version: '0.9.0', at: 999_000, awaitingGatedResponse: true }),
+    );
+    const update = make();
+    // when
+    update.gateAnswered();
+    // then
+    expect(record()).toEqual({ version: '0.9.0', at: 999_000, awaitingGatedResponse: false });
+  });
+
+  it('given no service worker, then only a manual retry reloads, after the save', async () => {
+    // given
+    const update = make({ enabled: false });
+    const text = source('resolve');
+    // when
+    void update.forceUpdate();
+    await run();
+    // then
+    expect(update.state()).toBe('failed');
+    expect(text.dirty()).toBe(false);
+    await vi.advanceTimersByTimeAsync(WINDOW * 2);
+    window.dispatchEvent(new Event('online'));
+    await run();
+    expect(reload).not.toHaveBeenCalled();
+    // when
+    text.dirty.set(true);
+    update.retryForcedUpdate();
+    await run();
+    // then
+    expect(text.dirty()).toBe(false);
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(record().awaitingGatedResponse).toBe(true);
+  });
+
+  it.each([
+    { name: 'given a save that fails', input: 'reject' as const },
+    { name: 'given a source with no save routine', input: 'absent' as const },
+  ])('$name, then the update waits until a retry can save', async ({ input }) => {
+    // given
+    const update = make();
+    const text = source(input);
+    // when
+    void update.forceUpdate();
+    await run();
+    // then
+    expect(update.saveBlocked()).toBe(true);
+    expect(update.state()).toBe('forcing');
+    expect(swUpdate.activateCount).toBe(0);
+    expect(auth.releases).toBe(0);
+    // when
+    text.dirty.set(false);
+    update.retryForcedUpdate();
+    await run();
+    // then
+    expect(update.saveBlocked()).toBe(false);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('given a logout already sent, then it settles before anything restarts', async () => {
+    // given
+    const update = make();
+    auth.pendingSignOut = true;
+    // when
+    void update.forceUpdate();
+    await run();
+    // then
+    expect(reload).not.toHaveBeenCalled();
+    auth.pendingSignOut = false;
+    auth.finishSettle();
+    await run();
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 });

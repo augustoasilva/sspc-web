@@ -67,6 +67,15 @@ describe('SspcBanner', () => {
     expect(await banner.actionIsDisabled()).toBe(true);
   });
 
+  it('given busy with no action, then it shows a spinner and reports busy', async () => {
+    // given
+    const { fixture, banner } = await setup({ actionLabel: undefined, busy: true });
+    // when / then
+    expect(await banner.isBusy()).toBe(true);
+    expect(fixture.nativeElement.querySelector('.sspc-banner__spinner')).not.toBeNull();
+    await expectNoA11yViolations(fixture.nativeElement.querySelector('sspc-banner') as HTMLElement);
+  });
+
   it('given a long message with an action, then the message is marked to truncate on one line', async () => {
     // given
     const { banner } = await setup({ message: 'Uma mensagem bem longa que precisa ficar em uma linha e deixar a ação visível.' });

@@ -10,6 +10,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { throwError } from 'rxjs';
 import { FakeAuth } from '@sspc/testing/fakes';
+import { AppUpdate } from '../app-update';
 import { APP_BUILD_INFO } from '../app-version';
 import { Auth } from './auth';
 import { authInterceptor } from './auth-interceptor';
@@ -70,6 +71,7 @@ describe('authInterceptor on 401', () => {
         provideHttpClientTesting(),
         { provide: APP_BUILD_INFO, useValue: { version: '1.2.3' } },
         { provide: Auth, useValue: auth },
+        { provide: AppUpdate, useValue: { forceUpdate: vi.fn(), gateAnswered: vi.fn() } },
       ],
     });
   });
@@ -127,5 +129,96 @@ describe('authInterceptor on 401', () => {
     request.flush(null, { status: 401, statusText: 'x' });
     // then
     expect(auth.sessionEndedCalls).toEqual([1]);
+  });
+});
+
+describe('authInterceptor and the version gate', () => {
+  let update: { forceUpdate: ReturnType<typeof vi.fn>; gateAnswered: ReturnType<typeof vi.fn> };
+  let redirected: boolean;
+
+  const redirect: HttpInterceptorFn = (request, next) =>
+    redirected
+      ? throwError(() => new HttpErrorResponse({ status: 426, redirected: true }))
+      : next(request);
+
+  beforeEach(() => {
+    update = { forceUpdate: vi.fn(() => Promise.resolve()), gateAnswered: vi.fn() };
+    redirected = false;
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(withInterceptors([authInterceptor, redirect])),
+        provideHttpClientTesting(),
+        { provide: APP_BUILD_INFO, useValue: { version: '1.2.3' } },
+        { provide: Auth, useValue: new FakeAuth() },
+        { provide: AppUpdate, useValue: update },
+      ],
+    });
+  });
+
+  const send = (url: string, status: number) => {
+    let caught: unknown;
+    TestBed.inject(HttpClient)
+      .post(url, {})
+      .subscribe({ error: (error: unknown) => (caught = error) });
+    const request = TestBed.inject(HttpTestingController).expectOne(url);
+    if (status === 0) request.error(new ProgressEvent('error'));
+    else {
+      request.flush(status === 426 ? { url: 'https://other.example/app' } : null, {
+        status,
+        statusText: 'x',
+      });
+    }
+    return () => caught as HttpErrorResponse | undefined;
+  };
+
+  it.each([
+    { name: 'given a 426 from sync', input: '/api/v1/sync', output: 1 },
+    { name: 'given a 426 on the sign-in screen', input: '/api/v1/auth/login', output: 1 },
+    { name: 'given a 426 from logout', input: '/api/v1/auth/logout', output: 1 },
+    {
+      name: 'given a 426 from another origin',
+      input: 'https://other.example/api/v1/sync',
+      output: 0,
+    },
+    { name: 'given a 426 outside the API', input: '/assets/a', output: 0 },
+  ])('$name, then $output update is forced and the error rethrown', ({ input, output }) => {
+    // given / when
+    const error = send(input, 426);
+    // then
+    expect(update.forceUpdate).toHaveBeenCalledTimes(output);
+    if (output) expect(update.forceUpdate).toHaveBeenCalledWith();
+    expect(update.gateAnswered).not.toHaveBeenCalled();
+    expect(error()?.status).toBe(426);
+  });
+
+  it('given a redirected 426, then it is ignored', () => {
+    // given
+    redirected = true;
+    // when
+    TestBed.inject(HttpClient)
+      .get('/api/v1/sync')
+      .subscribe({ error: () => undefined });
+    // then
+    expect(update.forceUpdate).not.toHaveBeenCalled();
+    expect(update.gateAnswered).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { name: 'given sync answers 200', input: { url: '/api/v1/sync', status: 200 }, output: 1 },
+    { name: 'given sync answers 401', input: { url: '/api/v1/sync', status: 401 }, output: 1 },
+    { name: 'given sync answers 500', input: { url: '/api/v1/sync', status: 500 }, output: 1 },
+    { name: 'given sync is unreachable', input: { url: '/api/v1/sync', status: 0 }, output: 0 },
+    {
+      name: 'given an ungated route answers',
+      input: { url: '/api/v1/me', status: 200 },
+      output: 0,
+    },
+  ])('$name, then the gate check is resolved $output times', ({ input, output }) => {
+    // given / when
+    send(input.url, input.status);
+    // then
+    expect(update.gateAnswered).toHaveBeenCalledTimes(output);
+    expect(update.forceUpdate).not.toHaveBeenCalled();
   });
 });

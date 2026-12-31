@@ -1,11 +1,12 @@
 // Table-driven shell spec (T047): connection chip, title and back control per route,
 // and tab navigation through the router.
-import { signal } from '@angular/core';
+import { computed, signal } from '@angular/core';
 import { HttpInterceptorFn, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { SwUpdate } from '@angular/service-worker';
-import { RELOAD_PAGE } from './core/app-update';
+import { AppUpdate, RELOAD_PAGE, UpdateState } from './core/app-update';
+import { BannerHarness } from './ui/banner/banner.harness';
 import { UnsavedWork } from './core/unsaved-work';
 import { useFakeDb } from '@sspc/testing/fake-db';
 import { FakeAuth, FakeConnectivity, FakeSecureContext, FakeSwUpdate } from '@sspc/testing/fakes';
@@ -585,5 +586,137 @@ describe('App session end', () => {
     // then
     await shows('sspc-about-page');
     expect(root.textContent).toContain(me.name);
+  });
+});
+
+describe('App update banners', () => {
+  const BUSY = 'Atualizando o app…';
+  const NEEDED = 'É preciso atualizar o app. Seu texto está guardado.';
+  const NONE = 'Ainda não há versão mais nova. Tente de novo mais tarde.';
+  const BLOCKED = 'Não foi possível guardar seu texto. Tente guardar de novo.';
+  const RETRY = 'Tentar de novo';
+
+  afterEach(() => {
+    Reflect.deleteProperty(globalThis, 'isSecureContext');
+  });
+
+  async function open(url: string) {
+    setIsSecureContext(true);
+    const state = signal<UpdateState>('idle');
+    const update = {
+      state,
+      forced: signal(false),
+      forcing: computed(() => state() === 'forcing'),
+      saveBlocked: signal(false),
+      tap: vi.fn(),
+      confirm: vi.fn(),
+      dismiss: vi.fn(),
+      retryForcedUpdate: vi.fn(),
+    };
+    const auth = new FakeAuth();
+    auth.status.set(url === '/entrar' ? 'unauthenticated' : 'authenticated');
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      imports: [App],
+      providers: [
+        provideRouter(routes),
+        provideLocationMocks(),
+        { provide: SwUpdate, useValue: new FakeSwUpdate() },
+        { provide: Auth, useValue: auth },
+        { provide: AppUpdate, useValue: update },
+      ],
+    });
+    await TestBed.inject(Router).navigateByUrl(url);
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const loader = TestbedHarnessEnvironment.loader(fixture);
+    const banners = async () => {
+      await fixture.whenStable();
+      const slot = await loader.getChildLoader('[data-slot="banner"]');
+      return slot.getAllHarnesses(BannerHarness);
+    };
+    const shown = async () =>
+      Promise.all(
+        (await banners()).map(async (banner) => ({
+          tone: await banner.tone(),
+          message: await banner.message(),
+          action: await banner.actionText(),
+          busy: await banner.isBusy(),
+        })),
+      );
+    return { update, auth, banners, shown };
+  }
+
+  const idle = { busy: false };
+
+  it.each([
+    {
+      name: 'given a forced update running',
+      input: { state: 'forcing' as const, forced: true, blocked: false },
+      output: { tone: 'info', message: BUSY, action: null, busy: true },
+    },
+    {
+      name: 'given a forced update that failed',
+      input: { state: 'failed' as const, forced: true, blocked: false },
+      output: { tone: 'error', message: NEEDED, action: RETRY, ...idle },
+    },
+    {
+      name: 'given no newer version yet',
+      input: { state: 'failed-no-newer' as const, forced: true, blocked: false },
+      output: { tone: 'error', message: NONE, action: RETRY, ...idle },
+    },
+    {
+      name: 'given a forced update blocked on a save',
+      input: { state: 'forcing' as const, forced: true, blocked: true },
+      output: { tone: 'info', message: BLOCKED, action: RETRY, ...idle },
+    },
+    {
+      name: 'given an optional update blocked on a save',
+      input: { state: 'ready' as const, forced: false, blocked: true },
+      output: { tone: 'info', message: BLOCKED, action: RETRY, ...idle },
+    },
+  ])('$name, then one banner shows on the bare screen and the others', async ({ input, output }) => {
+    for (const url of ['/entrar', '/sobre']) {
+      // given
+      const { update, shown } = await open(url);
+      // when
+      update.forced.set(input.forced);
+      update.state.set(input.state);
+      update.saveBlocked.set(input.blocked);
+      // then
+      expect(await shown()).toEqual([output]);
+    }
+  });
+
+  it.each([
+    { name: 'given a failed forced update', input: { forced: true, blocked: false }, output: 'retry' },
+    { name: 'given a blocked forced update', input: { forced: true, blocked: true }, output: 'retry' },
+    { name: 'given a blocked optional update', input: { forced: false, blocked: true }, output: 'tap' },
+    { name: 'given a failed optional update', input: { forced: false, blocked: false }, output: 'tap' },
+  ])('$name, when "Tentar de novo" is tapped, then it calls $output', async ({ input, output }) => {
+    // given
+    const { update, banners } = await open('/sobre');
+    update.forced.set(input.forced);
+    update.state.set(input.blocked && !input.forced ? 'ready' : 'failed');
+    update.saveBlocked.set(input.blocked);
+    // when
+    await (await banners())[0].clickAction();
+    // then
+    expect(update.retryForcedUpdate).toHaveBeenCalledTimes(output === 'retry' ? 1 : 0);
+    expect(update.tap).toHaveBeenCalledTimes(output === 'tap' ? 1 : 0);
+  });
+
+  it('given both a session end and an update blocked on a save, then one banner shows', async () => {
+    // given
+    const { update, auth, shown } = await open('/sobre');
+    auth.saveBlocked.set(true);
+    auth.ending.set(true);
+    // when
+    update.forced.set(true);
+    update.state.set('forcing');
+    update.saveBlocked.set(true);
+    // then
+    expect(await shown()).toHaveLength(1);
   });
 });

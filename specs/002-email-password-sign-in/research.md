@@ -220,6 +220,14 @@ Rejected: acting immediately and restoring afterwards (the clarified answer is t
 
 **Known limit**: the spec's Story 5 scenario 4 (forced update on the sign-in screen) cannot happen against this API, and the web app has no `/sync` client yet, so the iPhone cannot provoke a real `426` in this feature. The handler is generic (it reacts to a trusted, non-redirected same-origin API `426`) and covered by interceptor tests; the end-to-end check belongs to the sync feature and is listed as "not run" in the validation record.
 
+### Implementation notes (tasks Phase 7, 2026-12-31)
+
+- The Angular worker's `checkForUpdate()` does not reject when the manifest or the download fails: it answers `false`, as it does when nothing is newer and when the newer build is already downloaded. So `false` is "no newer version" only after its `NO_NEW_VERSION_DETECTED` event, a `VERSION_READY` seen earlier is activated, and any other `false` is a failure.
+- A session end held by the forced update must not be waited for by a sign-out confirmation, or the two would wait for each other. The confirmation waits only for the session end's writes.
+- `SspcBanner` shows a spinner when `busy` has no action, for "Atualizando o app…", and keeps its action label on one line.
+- The first gated answer after a reload that is still `426` stops automatic attempts until the app is next opened; the 10-minute limit still applies then.
+- Checked in headless Chromium with the real service worker and a local server handing out successive builds and `426`: restart into the newer build, no loop on a refusal after it, the no-newer and not-finished banners with their retries, and a build already downloaded. Quickstart section 6 and the "Not run in this feature" row of `validation.md` stand: nothing gated was called, and the iPhone was not checked.
+
 ## R-08 Unsynced work and the account reference (Decision)
 
 The web app has no outbox and no notes. Spec A-003 defines unsynced work today as typed, unsaved text; the input speaks of an outbox. This feature therefore:

@@ -1252,6 +1252,26 @@ describe('Auth sign-out', () => {
     await expectCleared(auth);
   });
 
+  it('given a held session end during the sign-out, then settling still resolves', async () => {
+    // given a forced update holding the session end of a protected 401
+    const auth = await signedIn();
+    const { outcome, request } = await send(auth);
+    auth.holdSessionEnd();
+    void auth.sessionEnded();
+    await pauses();
+    // when
+    request.flush(null, { status: 204, statusText: 'x' });
+    await auth.settleSignOut();
+    // then
+    expect(await outcome).toBe('signed-out');
+    await expectCleared(auth);
+    // and releasing it afterwards writes nothing back
+    auth.releaseSessionEnd();
+    await pauses();
+    await expectCleared(auth);
+    expect(auth.ending()).toBe(false);
+  });
+
   it('given a me answer during the sign-out, then it is discarded', async () => {
     // given
     const auth = await signedIn();

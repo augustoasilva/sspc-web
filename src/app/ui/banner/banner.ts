@@ -1,4 +1,5 @@
 import { Component, booleanAttribute, computed, input, output } from '@angular/core';
+import { LucideLoaderCircle } from '@lucide/angular';
 import { SspcButton } from '../button/button';
 
 export type BannerTone = 'info' | 'error';
@@ -7,13 +8,14 @@ export type BannerTone = 'info' | 'error';
 // action. No close control. The action is rendered only when a label is given.
 @Component({
   selector: 'sspc-banner',
-  imports: [SspcButton],
+  imports: [LucideLoaderCircle, SspcButton],
   templateUrl: './banner.html',
   styleUrl: './banner.scss',
   host: {
     role: 'status',
     'aria-live': 'polite',
     '[attr.data-tone]': 'tone()',
+    '[attr.aria-busy]': 'busy() || null',
     '[class]': '"sspc-banner sspc-banner--" + tone()',
   },
 })

@@ -13,6 +13,9 @@ import { SspcBanner } from './ui/banner/banner';
 import { SspcStatusChip } from './ui/status-chip/status-chip';
 import { SspcTabBar, TabItem } from './ui/tab-bar/tab-bar';
 
+type UpdateBanner =
+  'save-blocked' | 'ready' | 'forcing' | 'needed' | 'failed-no-newer' | 'failed';
+
 // The shell: app bar with the connection chip, a banner slot under it (the insecure-connection
 // notice on plain HTTP), the routed page, and the bottom tab bar. The title and the back
 // control come from route data. The bars show only to a signed-in person on a route that is not
@@ -43,8 +46,16 @@ export class App {
   protected readonly showBack = computed(() => this.readRouteData('back', false));
   protected readonly bare = computed(() => this.readRouteData('bare', false));
   protected readonly chrome = computed(() => this.auth.status() === 'authenticated' && !this.bare());
-  // The update banner stays while the dialog is open or the update is applying (US6, T104).
-  protected readonly updateBannerShown = computed(() => ['ready', 'confirming', 'applying'].includes(this.update.state()));
+  // At most one update banner. The optional one stays while the dialog is open or the update is
+  // applying (US6, T104); a blocked save takes the place of the others (FR-016a).
+  protected readonly updateBanner = computed<UpdateBanner | null>(() => {
+    if (this.update.saveBlocked()) return 'save-blocked';
+    const state = this.update.state();
+    if (state === 'ready' || state === 'confirming' || state === 'applying') return 'ready';
+    if (state === 'forcing' || state === 'failed-no-newer') return state;
+    if (state === 'failed') return this.update.forced() ? 'needed' : 'failed';
+    return null;
+  });
   protected readonly activeId = computed(() => (this.url().startsWith('/sobre') ? 'about' : 'home'));
 
   protected readonly tabs: TabItem[] = [
@@ -68,6 +79,12 @@ export class App {
   // The server is asked who is signed in only after a screen has been drawn (FR-009).
   protected onRouteShown(): void {
     afterNextRender(() => this.auth.startConfirming(), { injector: this.injector });
+  }
+
+  // "Tentar de novo" on any update banner.
+  protected retryUpdate(): void {
+    if (this.update.forced()) this.update.retryForcedUpdate();
+    else this.update.tap();
   }
 
   protected navigate(id: string): void {

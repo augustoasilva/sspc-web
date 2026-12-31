@@ -69,8 +69,8 @@ export class Auth {
   private restoring: Promise<void> | undefined;
   private signingIn = false;
   private signingOut = false;
-  // The session end under way, and the logout that has been sent.
-  private endingRun: Promise<void> = Promise.resolve();
+  // The records a session end is writing, and the logout that has been sent.
+  private forgetting: Promise<void> = Promise.resolve();
   private sentSignOut: Promise<unknown> | undefined;
   private sessionExpired = false;
   private held = false;
@@ -285,19 +285,25 @@ export class Auth {
   // The single flight of everything that ends the local session.
   private end(steps: () => Promise<void>): Promise<void> {
     this.endingState.set(true);
-    return (this.endingRun = steps().finally(() => this.endingState.set(false)));
+    return steps().finally(() => this.endingState.set(false));
   }
 
   private async endSession(): Promise<void> {
+    const started = this.generationState();
     await this.saveTypedText();
     // A sign-out confirmed meanwhile has already removed everything.
-    if (this.statusState() !== 'authenticated') return;
+    if (this.statusState() !== 'authenticated' || this.generationState() !== started) return;
     const user = this.userState();
     this.generationState.update((current) => current + 1);
-    if (user) await this.forget(user);
-    await this.refreshPrefill();
+    const ended = this.generationState();
+    this.forgetting = (async () => {
+      if (user) await this.forget(user);
+      await this.refreshPrefill();
+    })();
+    await this.forgetting;
     // What was typed while the records were written.
     await this.saveTypedText();
+    if (this.generationState() !== ended) return;
     this.sessionExpired = true;
     await this.showSignIn();
   }
@@ -339,8 +345,10 @@ export class Auth {
 
   // After the server's `204`: nothing that names the person stays on the device (FR-026).
   private async clearSignedOut(): Promise<void> {
-    await this.endingRun.catch(() => undefined);
+    // The session end itself may be held by a forced update that is waiting for this sign-out,
+    // so only its writes are waited for. The new generation stops the rest of it.
     this.generationState.update((current) => current + 1);
+    await this.forgetting.catch(() => undefined);
     for (const remove of [
       () => this.meta.removeUser(),
       () => this.meta.removeLastEmail(),

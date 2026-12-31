@@ -14,15 +14,25 @@ export class FakeSwUpdate {
   readonly versionUpdates = new Subject<VersionEvent>();
   readonly unrecoverable = new Subject<UnrecoverableStateEvent>();
   checkCount = 0;
-  checkResult: boolean | 'reject' = true;
+  // `false` covers two things in the real worker: nothing newer, which it also reports as an
+  // event, and a manifest or download it could not get, which `unreachable` stands for.
+  checkResult: boolean | 'reject' | 'unreachable' | 'hang' = true;
+  // Settles a `hang` check.
+  finishCheck: (found: boolean) => void = () => undefined;
   activateCount = 0;
   activateResult: 'resolve' | 'reject' = 'resolve';
 
   checkForUpdate(): Promise<boolean> {
     this.checkCount += 1;
-    return this.checkResult === 'reject'
-      ? Promise.reject(new Error('update check failed'))
-      : Promise.resolve(this.checkResult);
+    if (this.checkResult === 'reject') return Promise.reject(new Error('update check failed'));
+    if (this.checkResult === 'hang') {
+      return new Promise((resolve) => (this.finishCheck = resolve));
+    }
+    if (this.checkResult === 'unreachable') return Promise.resolve(false);
+    if (!this.checkResult) {
+      this.versionUpdates.next({ type: 'NO_NEW_VERSION_DETECTED' } as VersionEvent);
+    }
+    return Promise.resolve(this.checkResult);
   }
 
   activateUpdate(): Promise<boolean> {
@@ -217,6 +227,24 @@ export class FakeAuth {
   needsWarning = false;
   signOutCalls = 0;
   recheckCalls = 0;
+  holds = 0;
+  releases = 0;
+  // Settles when the test calls `finishSettle`, once `pendingSignOut` is set.
+  pendingSignOut = false;
+  finishSettle: () => void = () => undefined;
+
+  holdSessionEnd(): void {
+    this.holds += 1;
+  }
+
+  releaseSessionEnd(): void {
+    this.releases += 1;
+  }
+
+  settleSignOut(): Promise<void> {
+    if (!this.pendingSignOut) return Promise.resolve();
+    return new Promise((resolve) => (this.finishSettle = resolve));
+  }
   // Settles when the test calls this.
   finishSignOut: (outcome: SignOutOutcome) => void = () => undefined;
 
