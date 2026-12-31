@@ -51,9 +51,10 @@ const BANNERS: Record<Failure, { tone: 'info' | 'error'; text: string }> = {
 
 const EMAIL_MAX = 254;
 const PASSWORD_MAX = 128;
-// The local part is dot-separated atoms, or one quoted string; the domain is dot-separated labels
+// The local part is dot-separated atoms of the characters an address may carry unquoted (letters,
+// digits and a fixed set of signs), or one quoted string; the domain is dot-separated labels
 // of letters, digits and inner hyphens.
-const ATOM = '[^\\s@.,]+';
+const ATOM = "[\\p{L}\\p{M}\\p{N}!#$%&'*+/=?^_`{|}~-]+";
 const LOCAL = `(?:"[^"\\s@]+"|${ATOM}(\\.${ATOM})*)`;
 const LABEL = '[\\p{L}\\p{N}](?:[\\p{L}\\p{M}\\p{N}-]*[\\p{L}\\p{M}\\p{N}])?';
 const EMAIL_SHAPE = new RegExp(`^${LOCAL}@${LABEL}(\\.${LABEL})*$`, 'u');

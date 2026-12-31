@@ -5,6 +5,8 @@ import { Dexie, type DexieOptions, type Table } from 'dexie';
 export interface MetaRow {
   key: string;
   value: unknown;
+  // Marks one write of the identity (AuthMeta).
+  write?: string;
 }
 
 // Only `id` and `ownerId` belong to this feature; the sync feature owns every other field.

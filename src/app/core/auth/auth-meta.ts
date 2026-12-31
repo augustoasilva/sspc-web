@@ -48,18 +48,23 @@ export class AuthMeta {
     return isUser(value) ? pickUser(value) : null;
   }
 
-  async saveUser(user: SavedUser): Promise<void> {
-    await this.put('user', pickUser(user));
+  // Returns a mark of this write, so that undoing it cannot take a later one, even of the same
+  // account.
+  async saveUser(user: SavedUser): Promise<string> {
+    const write = `${Date.now()}-${Math.random()}`;
+    await this.put('user', pickUser(user), write);
+    return write;
   }
 
   // The three removals never fail: what cannot be deleted now is hidden and deleted later.
-  async removeUser(): Promise<void> {
-    await this.remove('user');
+  // Given the mark of a write, removes the identity only if it is still the one that write left.
+  async removeUser(write?: string): Promise<void> {
+    await this.remove('user', write);
   }
 
-  // Called when the session ends: the 24 hours start now.
-  async saveLastEmail(email: string): Promise<void> {
-    const value: LastEmail = { email, expiresAt: Date.now() + PREFILL_TTL_MS };
+  // Called when the session ends: the 24 hours start now, unless the caller has started them.
+  async saveLastEmail(email: string, expiresAt = Date.now() + PREFILL_TTL_MS): Promise<void> {
+    const value: LastEmail = { email, expiresAt };
     await this.put('lastEmail', value);
   }
 
@@ -73,13 +78,15 @@ export class AuthMeta {
   }
 
   // Pass the owner only for a server-ended session. An unsafe path is not stored.
-  async saveReturnTo(path: string, ownerId?: string): Promise<void> {
+  async saveReturnTo(
+    path: string,
+    ownerId?: string,
+    expiresAt = Date.now() + PREFILL_TTL_MS,
+  ): Promise<void> {
     const safe = safePath(path);
     if (safe === null) return;
     const value: ReturnTo =
-      ownerId === undefined
-        ? { path: safe }
-        : { path: safe, ownerId, expiresAt: Date.now() + PREFILL_TTL_MS };
+      ownerId === undefined ? { path: safe } : { path: safe, ownerId, expiresAt };
     await this.put('returnTo', value);
   }
 
@@ -137,15 +144,20 @@ export class AuthMeta {
   }
 
   // A new record replaces one that was waiting to be deleted.
-  private async put(key: MetaKey, value: unknown): Promise<void> {
-    await this.db.meta.put({ key, value });
+  private async put(key: MetaKey, value: unknown, write?: string): Promise<void> {
+    await this.db.meta.put({ key, value, ...(write && { write }) });
     this.setPending(key, false);
   }
 
-  private async remove(key: MetaKey): Promise<void> {
+  private async remove(key: MetaKey, write?: string): Promise<void> {
     try {
-      await this.db.meta.delete(key);
-      this.setPending(key, false);
+      // One transaction, so that nothing is written between the look and the removal.
+      const removed = await this.db.transaction('rw', this.db.meta, async () => {
+        if (write !== undefined && (await this.db.meta.get(key))?.write !== write) return false;
+        await this.db.meta.delete(key);
+        return true;
+      });
+      if (removed) this.setPending(key, false);
     } catch {
       this.setPending(key, true);
     }

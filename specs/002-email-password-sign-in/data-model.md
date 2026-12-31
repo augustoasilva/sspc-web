@@ -17,8 +17,8 @@ Everything here lives on the device. The server's account and session records be
 
 | Key | Value | Written | Removed |
 |-----|-------|---------|---------|
-| `user` | `{ id: string, name: string, email: string }` (the `Me` schema; `name` may be empty) | after a successful sign-in, once `GET /me` answered `200`; refreshed by each later `200` | at sign-out confirmed by the server (`204`); at session end (the saved identity is replaced by `lastEmail` only) |
-| `lastEmail` | email and expiry timestamp | at server-ended session, to prefill re-entry | successful sign-in, sign-out or 24-hour expiry, whichever comes first |
+| `user` | `{ id: string, name: string, email: string }` (the `Me` schema; `name` may be empty); the row also carries an opaque `write` mark, so that undoing an obsolete sign-in removes only its own write | after a successful sign-in, once `GET /me` answered `200`; refreshed by each later `200` | at sign-out confirmed by the server (`204`); at session end (the saved identity is replaced by `lastEmail` only) |
+| `lastEmail` | email and expiry timestamp, the same as that of the `returnTo` written with it | at server-ended session, to prefill re-entry | successful sign-in, sign-out or 24-hour expiry, whichever comes first |
 | `returnTo` | validated internal pathname, with an opaque owner id for a server-ended session | at a guarded redirect or at session end, for resuming the requested screen | after the next successful sign-in, at sign-out or when a session-ended path reaches the prefill expiry |
 
 Classification and minimisation: id and owner references are pseudonymous personal data for ownership checks. Name and email are direct identifiers for offline display. The prefill is a direct identifier retained only as a re-entry convenience. The pathname is private navigation metadata used only to resume and carries no query, fragment or personal data in path segments. Authored drafts are private content.

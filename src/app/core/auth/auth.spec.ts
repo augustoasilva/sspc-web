@@ -1733,7 +1733,7 @@ describe('Auth identity source', () => {
     {
       name: 'given answers with extra data, when signing in, then only the three identity fields are kept',
       input: me,
-      output: [{ key: 'user', value: me }],
+      output: [{ key: 'user', value: me, write: expect.any(String) }],
     },
   ])('$name', async ({ input, output }) => {
     // given / when

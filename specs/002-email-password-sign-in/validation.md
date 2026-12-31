@@ -104,7 +104,7 @@ The task was closed with these rows not run. None of them counts as a pass.
 
 Open items, tracked so that none is read as a pass. Fill the result and date when one is run, then run `npm run policy`.
 
-The rows above were recorded on the build as it was before the convergence changes (tasks T074 to T087 and T089 to T104), which touch navigation with unsaved text, account changes, restored pages, sign-in, sign-out and the forced update. Those changes are verified by automated tests only.
+The rows above were recorded on the build as it was before the convergence changes (tasks T074 to T087 and T089 to T107), which touch navigation with unsaved text, account changes, restored pages, sign-in, sign-out and the forced update. Those changes are verified by automated tests only.
 
 | Item | Why it is open | Status |
 |------|----------------|--------|
@@ -115,7 +115,7 @@ The rows above were recorded on the build as it was before the convergence chang
 | SC-008: failure messages reviewed by both owners | the review was not held | not run |
 | US3-5: simultaneous endings | cannot be provoked by hand; covered by tests | not run |
 | US3-8: weeks offline | cannot be reproduced in one run | not run |
-| Recheck on the iPhone of the rows affected by T074 to T087 and T089 to T104 | changed after the run | not run |
+| Recheck on the iPhone of the rows affected by T074 to T087 and T089 to T107 | changed after the run | not run |
 | Device cleanup: test site data, Home Screen app, certificate trust | left to the owner | not run |
 
 ## Cleanup

@@ -11,7 +11,7 @@ import { SecureContext } from '../secure-context';
 import { TypingPause } from '../typing-pause';
 import { UnsavedWork } from '../unsaved-work';
 import { AUTH_CHANNEL } from './auth-channel';
-import { AuthMeta, SavedUser } from './auth-meta';
+import { AuthMeta, PREFILL_TTL_MS, SavedUser } from './auth-meta';
 import { BEFORE_UPDATE } from './before-update';
 import { isRouteIn, validateReturnPath } from './return-path';
 
@@ -448,7 +448,7 @@ export class Auth {
         await this.end(() => this.switchTo(user, generation, signOuts));
         return;
       }
-      if (!isSameUser(shown, user) && !(await this.saveIdentity(user, signOuts))) return;
+      if (!isSameUser(shown, user) && (await this.saveIdentity(user, signOuts)) === null) return;
       if (stale()) return;
       this.establish(user);
       this.confirmedState.set(true);
@@ -524,10 +524,11 @@ export class Auth {
       const user = await this.fetchMe(ME_TIMEOUT_MS);
       if (!user) return { outcome: 'unavailable' };
       const returnTo = await this.readReturnPath(user.id);
-      if (!(await this.saveIdentity(user, signOuts))) return { outcome: 'unavailable' };
+      const written = await this.saveIdentity(user, signOuts);
+      if (written === null) return { outcome: 'unavailable' };
       await this.forgetArrival();
       if (signOuts !== this.signOutsElsewhere) {
-        await this.meta.removeUser();
+        await this.meta.removeUser(written);
         return { outcome: 'unavailable' };
       }
       this.establish(user);
@@ -538,16 +539,17 @@ export class Auth {
     }
   }
 
-  // Saves an identity unless another view has signed out since it was asked for. False when it
-  // has, and then nothing of it is left, even if the sign-out arrived during the write.
-  private saveIdentity(user: SavedUser, signOuts: number): Promise<boolean> {
+  // Saves an identity unless another view has signed out since it was asked for. Null when it
+  // has, and then nothing of it is left, even if the sign-out arrived during the write; else the
+  // mark of the write.
+  private saveIdentity(user: SavedUser, signOuts: number): Promise<string | null> {
     const current = () => signOuts === this.signOutsElsewhere;
     const write = (async () => {
-      if (!current()) return false;
-      await this.meta.saveUser(user);
-      if (current()) return true;
-      await this.meta.removeUser();
-      return false;
+      if (!current()) return null;
+      const written = await this.meta.saveUser(user);
+      if (current()) return written;
+      await this.meta.removeUser(written);
+      return null;
     })();
     this.identityWrite = write.catch(() => undefined);
     return write;
@@ -582,8 +584,10 @@ export class Auth {
     );
     try {
       await this.meta.removeUser();
-      await this.meta.saveLastEmail(user.email);
-      if (path) await this.meta.saveReturnTo(path, user.id);
+      // Both records live for the same 24 hours.
+      const expiresAt = Date.now() + PREFILL_TTL_MS;
+      await this.meta.saveLastEmail(user.email, expiresAt);
+      if (path) await this.meta.saveReturnTo(path, user.id, expiresAt);
       else await this.meta.removeReturnTo();
     } catch {
       // The session is over even when storage fails; a later 401 removes what stayed.

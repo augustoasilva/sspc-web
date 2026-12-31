@@ -679,7 +679,7 @@ describe('Auth when another view signs out while the identity is being asked for
     const gate = new Promise<void>((resolve) => (release = resolve));
     vi.spyOn(app.meta, 'saveUser').mockImplementation(async (user) => {
       await gate;
-      await save(user);
+      return save(user);
     });
     void app.auth.confirm();
     await settle();
@@ -716,5 +716,105 @@ describe('Auth when another view signs out while the identity is being asked for
     await settle();
     // then
     expect(app.auth.confirmed()).toBe(output);
+  });
+});
+
+describe('Auth when an obsolete sign-in is undone after someone newer has signed in', () => {
+  it.each([
+    {
+      name: 'given arrival cleanup delayed, when a sign-out and another account follow, then the newer account survives',
+      input: { delayed: 'removeReturnTo', newer: second },
+      output: second,
+    },
+    {
+      name: 'given arrival cleanup delayed, when a sign-out and the same account follow, then the newer sign-in survives',
+      input: { delayed: 'removeReturnTo', newer: first },
+      output: first,
+    },
+    {
+      name: 'given the identity write slow to report, when a sign-out and another account follow, then the newer account survives',
+      input: { delayed: 'saveUser', newer: second },
+      output: second,
+    },
+  ] as const)('$name', async ({ input, output }) => {
+    // given
+    const app = launch();
+    await app.auth.restore();
+    await app.router.navigateByUrl('/entrar');
+    let release = () => undefined as void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    if (input.delayed === 'saveUser') {
+      const save = app.meta.saveUser.bind(app.meta);
+      vi.spyOn(app.meta, 'saveUser').mockImplementationOnce(async (user) => {
+        const written = await save(user);
+        await gate;
+        return written;
+      });
+    } else {
+      const remove = app.meta.removeReturnTo.bind(app.meta);
+      vi.spyOn(app.meta, 'removeReturnTo').mockImplementationOnce(async () => {
+        await gate;
+        await remove();
+      });
+    }
+    const result = app.auth.signIn(first.email, 'senha-de-teste');
+    await settle();
+    app.http.expectOne(LOGIN).flush(null, { status: 204, statusText: 'x' });
+    await settle();
+    app.http.expectOne(ME).flush(first);
+    await settle();
+    // when
+    await db().meta.clear();
+    app.auth.noteSignOutElsewhere();
+    await app.meta.saveUser(input.newer);
+    release();
+    // then
+    expect((await result).outcome).toBe('unavailable');
+    expect(app.auth.user()).toBeNull();
+    // when the app is opened again with no network
+    connectivity.setOnline(false);
+    const reopened = launch();
+    await reopened.auth.restore();
+    // then
+    expect(reopened.auth.user()).toEqual(output);
+  });
+});
+
+describe('Auth when the session ends and time passes between the two writes', () => {
+  it.each([
+    {
+      name: 'given a slow write, when the session ends, then the email and the screen expire together and Início is next',
+      input: 5_000,
+      output: { returnTo: null, lastEmail: null },
+    },
+  ])('$name', async ({ input, output }) => {
+    // given
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const start = Date.now();
+    const app = await signedIn();
+    const saveEmail = app.meta.saveLastEmail.bind(app.meta);
+    vi.spyOn(app.meta, 'saveLastEmail').mockImplementation(async (email, expiresAt) => {
+      await saveEmail(email, expiresAt);
+      vi.setSystemTime(Date.now() + input);
+    });
+    // when
+    void app.auth.sessionEnded();
+    await pauses();
+    // then
+    const kept = [await saved('lastEmail'), await saved('returnTo')] as { expiresAt: number }[];
+    expect(kept.map((record) => record.expiresAt)).toEqual([
+      start + PREFILL_TTL_MS,
+      start + PREFILL_TTL_MS,
+    ]);
+    // when the deadline is reached
+    vi.setSystemTime(start + PREFILL_TTL_MS);
+    const result = app.auth.signIn(first.email, 'senha-de-teste');
+    await settle();
+    app.http.expectOne(LOGIN).flush(null, { status: 204, statusText: 'x' });
+    await settle();
+    app.http.expectOne(ME).flush(first);
+    // then
+    expect(await result).toEqual({ outcome: 'ok', returnTo: output.returnTo });
+    expect(await saved('lastEmail')).toEqual(output.lastEmail ?? undefined);
   });
 });
