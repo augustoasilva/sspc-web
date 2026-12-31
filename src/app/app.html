@@ -1,33 +1,68 @@
-<sspc-app-bar [heading]="title()" [showBack]="showBack()" backLabel="Voltar" (back)="goBack()">
-  <sspc-status-chip end [tone]="connectivity.online() ? 'positive' : 'neutral'" [dot]="connectivity.online()">
-    @if (connectivity.online()) {
-      <svg lucideWifi icon aria-hidden="true"></svg>
-    } @else {
-      <svg lucideWifiOff icon aria-hidden="true"></svg>
-    }
-    {{ connectivity.label() }}
-  </sspc-status-chip>
-</sspc-app-bar>
+@if (chrome()) {
+  <sspc-app-bar [heading]="title()" [showBack]="showBack()" backLabel="Voltar" (back)="goBack()">
+    <sspc-status-chip end [tone]="connectivity.online() ? 'positive' : 'neutral'" [dot]="connectivity.online()">
+      @if (connectivity.online()) {
+        <svg lucideWifi icon aria-hidden="true"></svg>
+      } @else {
+        <svg lucideWifiOff icon aria-hidden="true"></svg>
+      }
+      {{ connectivity.label() }}
+    </sspc-status-chip>
+  </sspc-app-bar>
+}
 
 <main class="sspc-shell__main">
-  <div class="sspc-shell__content">
+  <div class="sspc-shell__content" [class.sspc-shell__content--bare]="bare()">
     <div class="sspc-shell__banner" data-slot="banner">
-      @if (!secureContext.secure) {
+      <!-- A bare page (sign-in) gives its own notice, so that it shows one banner. -->
+      @if (!secureContext.secure && !bare()) {
         <sspc-banner tone="error">{{ secureContext.message }}</sspc-banner>
       }
-      @if (updateBannerShown()) {
-        <sspc-banner
-          tone="info"
-          actionLabel="Atualizar"
-          [busy]="update.state() === 'applying'"
-          (action)="update.tap()"
-        >Nova versão disponível</sspc-banner>
+      @if (auth.saveBlocked() && auth.ending() && !update.saveBlocked()) {
+        <sspc-banner tone="info" wrap actionLabel="Tentar de novo" (action)="auth.retrySessionEnd()">
+          Não foi possível guardar seu texto. Tente guardar de novo.
+        </sspc-banner>
       }
-      @if (update.state() === 'failed') {
-        <sspc-banner tone="error" actionLabel="Tentar de novo" (action)="update.tap()">Não foi possível atualizar. Tente de novo.</sspc-banner>
+      @if (unsaved.blockedRoute() && !(auth.saveBlocked() && auth.ending()) && !update.saveBlocked()) {
+        <sspc-banner tone="info" wrap actionLabel="Tentar de novo" (action)="retryNavigation()">
+          Não foi possível guardar seu texto. Tente guardar de novo.
+        </sspc-banner>
+      }
+      @switch (updateBanner()) {
+        @case ('save-blocked') {
+          <sspc-banner tone="info" wrap actionLabel="Tentar de novo" (action)="retryUpdate()">
+            Não foi possível guardar seu texto. Tente guardar de novo.
+          </sspc-banner>
+        }
+        @case ('ready') {
+          <sspc-banner
+            tone="info"
+            actionLabel="Atualizar"
+            [busy]="update.state() === 'applying'"
+            (action)="update.tap()"
+          >Nova versão disponível</sspc-banner>
+        }
+        @case ('forcing') {
+          <sspc-banner tone="info" busy>Atualizando o app…</sspc-banner>
+        }
+        @case ('needed') {
+          <sspc-banner tone="error" wrap actionLabel="Tentar de novo" (action)="retryUpdate()">
+            É preciso atualizar o app. Seu texto está guardado.
+          </sspc-banner>
+        }
+        @case ('failed-no-newer') {
+          <sspc-banner tone="error" wrap actionLabel="Tentar de novo" (action)="retryUpdate()">
+            Ainda não há versão mais nova. Tente de novo mais tarde.
+          </sspc-banner>
+        }
+        @case ('failed') {
+          <sspc-banner tone="error" actionLabel="Tentar de novo" (action)="retryUpdate()">Não foi possível atualizar. Tente de novo.</sspc-banner>
+        }
       }
     </div>
-    <router-outlet />
+    @if (auth.status() !== 'restoring') {
+      <router-outlet (activate)="onRouteShown()" />
+    }
   </div>
 </main>
 
@@ -45,4 +80,6 @@
   }
 }
 
-<sspc-tab-bar [items]="tabs" [activeId]="activeId()" ariaLabel="Principal" (itemSelect)="navigate($event)" />
+@if (chrome()) {
+  <sspc-tab-bar [items]="tabs" [activeId]="activeId()" ariaLabel="Principal" (itemSelect)="navigate($event)" />
+}

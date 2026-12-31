@@ -10,7 +10,7 @@ const uiMessage =
   'sibling ui component by a one-level relative path (constitution Principle IV).';
 
 export default defineConfig([
-  globalIgnores(['dist/', '.angular/', 'node_modules/', 'coverage/']),
+  globalIgnores(['dist/', 'build/', '.angular/', 'node_modules/', 'coverage/', '**/*.min.js', 'src/app/core/api/schema.d.ts']),
 
   {
     files: ['src/**/*.ts'],
@@ -35,6 +35,22 @@ export default defineConfig([
     extends: [angular.configs.templateRecommended],
     rules: {
       '@angular-eslint/template/prefer-control-flow': 'error',
+    },
+  },
+
+  // These paths handle credentials, identity or a person's text: they log nothing (FR-044).
+  {
+    files: [
+      'src/app/core/auth/**/*.ts',
+      'src/app/core/db/**/*.ts',
+      'src/app/core/app-update.ts',
+      'src/app/core/typing-pause.ts',
+      'src/app/core/unsaved-work.ts',
+      'src/app/features/auth/**/*.ts',
+      'src/app/features/about/**/*.ts',
+    ],
+    rules: {
+      'no-console': 'error',
     },
   },
 

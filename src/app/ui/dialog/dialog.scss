@@ -18,6 +18,10 @@
   z-index: 101;
   transform: translate(-50%, -50%);
   width: min(calc(100% - calc(var(--sspc-spacing-base) * 10)), calc(var(--sspc-spacing-base) * 87.5));
+  // With large text on a small screen the panel scrolls, so that no action is lost (FR-037).
+  max-height: calc(100% - calc(var(--sspc-spacing-base) * 10));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: calc(var(--sspc-spacing-base) * 5);
   border-radius: var(--sspc-rounded-xl);
   background: var(--sspc-color-surface-container);

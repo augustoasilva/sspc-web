@@ -15,9 +15,9 @@ The two images are independent artefacts: changing a file in `site/` does not ch
 
 ## Requirements
 
-- Node 24 and npm 11 (the builder image uses `node:24.22.2`).
+- Node 26 and npm 11 (the builder image uses `node:26.15.1`).
 - Docker, for the container checks.
-- The sibling repository `sspc-api` checked out next to this one (`../sspc-api`), only for the iPhone stack in quickstart section D.
+- The sibling repository `sspc-api` checked out next to this one (`../sspc-api`), for `npm run api:types`, for signing in and for the iPhone stack. The app itself builds and tests without it.
 
 ## Install
 
@@ -33,7 +33,8 @@ npm ci
 | `npm run build` | Production build into `dist/sspc-web` (budget: 400 kB warning, 600 kB error on the initial JS). Runs `design:lint` and `tokens:build` first. |
 | `npm test` | Unit tests of the app with Vitest (`ng test`). Runs `design:lint` and `tokens:build` first. |
 | `npm run test:tools` | Tests of the policy scripts, the token build, the lint rules and the site content check (the site check runs only when `SITE_URL` is set). |
-| `npm run lint` | ESLint over the repository and stylelint over `src/app/ui`. |
+| `npm run lint` | ESLint over the repository and stylelint over `src/app/ui` and `src/app/features/auth`. |
+| `npm run api:types` | Regenerates `src/app/core/api/schema.d.ts` from `../sspc-api/api/openapi.yaml`. Commit the result; never edit it by hand. |
 | `npm run design:lint` | Checks [DESIGN.md](DESIGN.md) with `design.md lint`. |
 | `npm run tokens:build` | Regenerates the design tokens from `DESIGN.md`: `src/app/ui/tokens/` and `site/assets/css/tokens.css`. Never edit those files by hand. |
 | `npm run tokens:check` | Regenerates the tokens and fails if the committed files differ. |
@@ -52,6 +53,10 @@ npm run test:tools
 npm run policy
 npm run audit
 ```
+
+## Sign-in
+
+Every screen but sign-in needs an account, which the API creates. `npm start` forwards `/api` to the API at `localhost:8080`. How to run and check sign-in, sign-out, offline access and the cache rules is in [specs/002-email-password-sign-in/quickstart.md](specs/002-email-password-sign-in/quickstart.md). Use synthetic accounts only.
 
 ## Run the app image
 
@@ -82,7 +87,7 @@ Open `http://localhost:18081` to see the site. The app image must be served over
 
 - `src/app/ui/`: shared components, their tokens and their specifications (each has a README, a harness and tests).
 - `src/app/features/`: the pages of the app; `catalog` is the development catalogue at `/_ds`, not shipped to production.
-- `src/app/core/`: services (app version, storage persistence, unsaved work, update checks).
+- `src/app/core/`: services (sign-in and session, local database, app version, storage persistence, unsaved work, update checks).
 - `site/`: the static profile site, its Caddyfile and its Dockerfile.
 - `scripts/`: smoke tests, branch and secret checks, and the policy checks under `scripts/policy/`.
 - `tools/`: the token build and the offline proof counter used by the test environment.

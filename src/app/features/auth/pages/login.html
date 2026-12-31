@@ -1,0 +1,104 @@
+<svg class="sspc-login__ornament sspc-login__ornament--star" viewBox="0 0 24 24" aria-hidden="true">
+  <path d="M12 0l2.5 9.5L24 12l-9.500 2.500L12 24l-2.500-9.500L0 12l9.500-2.500z" />
+</svg>
+<svg class="sspc-login__ornament sspc-login__ornament--plus" viewBox="0 0 24 24" aria-hidden="true">
+  <path d="M10 2h4v8h8v4h-8v8h-4v-8H2v-4h8z" />
+</svg>
+<svg class="sspc-login__ornament sspc-login__ornament--ring" viewBox="0 0 24 24" aria-hidden="true">
+  <circle cx="12" cy="12" r="10" />
+  <path d="M12 7v10M7 12h10" />
+</svg>
+<svg
+  class="sspc-login__ornament sspc-login__ornament--spark"
+  viewBox="0 0 24 24"
+  aria-hidden="true"
+>
+  <path d="M12 2l2 8 8 2-8 2-2 8-2-8-8-2 8-2z" />
+</svg>
+
+<div class="sspc-login__content">
+  <header class="sspc-login__brand">
+    <p class="sspc-login__origin type-label-sm">Teresina · Piauí</p>
+    <div class="sspc-login__medallion" aria-hidden="true">
+      <span><svg lucideUtensils></svg></span>
+    </div>
+    <h1 class="sspc-login__wordmark type-wordmark">Só Saio Pra Comer</h1>
+    <p class="sspc-login__studio type-title-md">SSPC Studio</p>
+    <p class="sspc-login__tagline type-body-sm">Caderno digital de curadoria gastronômica</p>
+  </header>
+
+  <div class="sspc-login__banner" data-slot="login-banner">
+    @if (banner(); as shown) {
+      <sspc-banner [tone]="shown.tone">
+        @switch (shown.kind) {
+          @case ('invalid-credentials') {
+            <svg lucideCircleX icon aria-hidden="true"></svg>
+          }
+          @case ('session-ended') {
+            <svg lucideInfo icon aria-hidden="true"></svg>
+          }
+          @case ('offline') {
+            <svg lucideWifiOff icon aria-hidden="true"></svg>
+          }
+          @case ('throttled') {
+            <svg lucideClock icon aria-hidden="true"></svg>
+          }
+          @default {
+            <svg lucideTriangleAlert icon aria-hidden="true"></svg>
+          }
+        }
+        {{ shown.text }}
+      </sspc-banner>
+    }
+  </div>
+
+  <form class="sspc-login__card" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+    <sspc-text-field
+      #emailField
+      label="E-mail"
+      tag="Privado"
+      type="email"
+      inputmode="email"
+      autocomplete="username"
+      placeholder="nome@example.com"
+      formControlName="email"
+      [invalid]="!!emailError()"
+    >
+      <sspc-form-error error id="login-email-error">{{ emailError() }}</sspc-form-error>
+    </sspc-text-field>
+    <sspc-text-field
+      #passwordField
+      label="Senha"
+      type="password"
+      autocomplete="current-password"
+      placeholder="••••••••••••"
+      formControlName="password"
+      revealable
+      [invalid]="!!passwordError()"
+    >
+      <sspc-form-error error id="login-password-error">{{ passwordError() }}</sspc-form-error>
+    </sspc-text-field>
+    <button
+      sspc-button
+      type="submit"
+      class="sspc-login__submit"
+      [loading]="busy()"
+      [disabled]="waitSeconds() > 0"
+    >
+      Entrar no Studio
+      @if (!busy()) {
+        <svg lucideArrowRight class="sspc-login__arrow" aria-hidden="true"></svg>
+      }
+    </button>
+  </form>
+
+  <footer class="sspc-login__notice">
+    <p class="sspc-login__pill type-label-sm">
+      <svg lucideLock aria-hidden="true"></svg>
+      PWA Restrito · Acesso Interno
+    </p>
+    <p class="type-body-sm">Acesso restrito.</p>
+    <p class="sspc-login__about type-body-sm">Notas, bastidores e roteiros de mesa de Teresina.</p>
+    <span class="sspc-login__marks" aria-hidden="true"></span>
+  </footer>
+</div>

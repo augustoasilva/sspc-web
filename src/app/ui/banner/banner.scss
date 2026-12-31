@@ -29,3 +29,27 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+
+.sspc-banner__spinner {
+  flex: none;
+  width: calc(var(--sspc-spacing-base) * 5);
+  height: calc(var(--sspc-spacing-base) * 5);
+  animation: sspc-banner-spin 900ms linear infinite;
+}
+
+@keyframes sspc-banner-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sspc-banner__spinner {
+    animation: none;
+  }
+}
+
+// The action keeps its label on one line; the message gives way.
+button {
+  flex: none;
+}

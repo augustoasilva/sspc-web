@@ -22,6 +22,18 @@
   </figure>
 
   <ul class="sspc-about__card">
+    @if (user(); as account) {
+      @if (account.name) {
+        <li sspc-list-row label="Conta">
+          <svg lucideUser icon class="sspc-about__row-icon" aria-hidden="true"></svg>
+          <span class="sspc-about__identity">{{ account.name }}</span>
+        </li>
+      }
+      <li sspc-list-row label="E-mail">
+        <svg lucideMail icon class="sspc-about__row-icon" aria-hidden="true"></svg>
+        <span class="sspc-about__identity">{{ account.email }}</span>
+      </li>
+    }
     <li sspc-list-row label="Versão">
       <span class="sspc-about__pill type-label-md">{{ version.display }}</span>
     </li>
@@ -56,6 +68,23 @@
     </li>
   </ul>
 
+  <div class="sspc-about__account">
+    @if (message(); as shown) {
+      <sspc-banner [tone]="shown.tone">{{ shown.text }}</sspc-banner>
+    }
+    <button
+      sspc-button
+      variant="ghost"
+      type="button"
+      class="sspc-about__sign-out"
+      [loading]="busy()"
+      (click)="leave()"
+    >
+      <svg lucideLogOut icon class="sspc-about__sign-out-icon" aria-hidden="true"></svg>
+      Sair da conta
+    </button>
+  </div>
+
   <footer class="sspc-about__footer">
     <svg lucideSparkles class="sspc-about__sparkle" aria-hidden="true"></svg>
     <p class="sspc-about__wordmark type-wordmark">Só Saio Pra Comer</p>
@@ -66,3 +95,13 @@
     </p>
   </footer>
 </section>
+
+<sspc-dialog
+  [open]="dialogOpen()"
+  heading="Sair mesmo assim?"
+  description="Algumas alterações ainda não foram enviadas. Elas ficam guardadas neste aparelho, mas só aparecem de novo quando você entrar nesta conta."
+  primaryLabel="Sair mesmo assim"
+  secondaryLabel="Cancelar"
+  (primary)="signOut()"
+  (secondary)="dialogOpen.set(false)"
+/>

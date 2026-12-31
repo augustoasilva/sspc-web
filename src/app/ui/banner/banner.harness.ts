@@ -15,6 +15,15 @@ export class BannerHarness extends ComponentHarness {
     return (await (await this.host()).getAttribute('data-tone')) ?? null;
   }
 
+  async isBusy(): Promise<boolean> {
+    return (await (await this.host()).getAttribute('aria-busy')) === 'true';
+  }
+
+  async actionText(): Promise<string | null> {
+    const button = await this.actionButton();
+    return button ? button.text() : null;
+  }
+
   async hasAction(): Promise<boolean> {
     return (await this.actionButton()) !== null;
   }

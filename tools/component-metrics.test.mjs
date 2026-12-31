@@ -21,3 +21,17 @@ describe('component metrics (T048a)', () => {
     }
   });
 });
+
+// jsdom lays nothing out, so this reads the rule; quickstart §2.8 confirms it in a browser.
+describe('dialog with large text (FR-037)', () => {
+  const styles = readFileSync(path.join(root, 'src/app/ui/dialog/dialog.scss'), 'utf8');
+  const panel = /\.sspc-dialog__panel \{([^}]*)\}/.exec(styles)?.[1] ?? '';
+
+  it.each([/max-height:\s*calc\(100% - /, /overflow-y:\s*auto/])(
+    'given a panel taller than the screen, then %s keeps every control reachable',
+    (rule) => {
+      // given / when / then
+      expect(panel).toMatch(rule);
+    },
+  );
+});
