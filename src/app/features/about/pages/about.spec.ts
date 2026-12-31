@@ -81,7 +81,7 @@ describe('AboutPage', () => {
     expect(text()).toContain(value);
   });
 
-  it('given the device goes offline, when the page is checked again, then the connection changes to Offline within the same render', () => {
+  it.each([{ name: 'given the device goes offline, when the page is checked again, then the connection changes to Offline within the same render' }])('$name', () => {
     // given
     const { fixture, connectivity, text } = render({ online: true, storage: 'granted' });
     // when
@@ -92,7 +92,7 @@ describe('AboutPage', () => {
     expect(text()).not.toContain('Online');
   });
 
-  it('given the storage is still pending, then no storage value is drawn and no loading text is shown', () => {
+  it.each([{ name: 'given the storage is still pending, then no storage value is drawn and no loading text is shown' }])('$name', () => {
     // given / when
     const { text } = render({ online: true, storage: 'pending' });
     // then
@@ -133,7 +133,7 @@ describe('AboutPage', () => {
     expect(rows(fixture.nativeElement).slice(0, 2)).toEqual(output);
   });
 
-  it('given no saved identity, then neither identity row is drawn', () => {
+  it.each([{ name: 'given no saved identity, then neither identity row is drawn' }])('$name', () => {
     // given
     const { fixture, auth, text } = render({ online: true, storage: 'granted' });
     // when
@@ -206,7 +206,7 @@ describe('AboutPage sign-out', () => {
     return { auth, forcing, router, fixture, root, loader, dialog, action, press, banners };
   }
 
-  it('given the page, then "Sair da conta" is offered below the rows', async () => {
+  it.each([{ name: 'given the page, then "Sair da conta" is offered below the rows' }])('$name', async () => {
     // given / when
     const { action, loader, root } = await open();
     // then
@@ -215,7 +215,7 @@ describe('AboutPage sign-out', () => {
     await expectNoA11yViolations(root);
   });
 
-  it('given the device is offline, then it says so and opens no dialog', async () => {
+  it.each([{ name: 'given the device is offline, then it says so and opens no dialog' }])('$name', async () => {
     // given
     const { press, banners, dialog, auth } = await open({ online: false, warn: true });
     // when
@@ -226,7 +226,7 @@ describe('AboutPage sign-out', () => {
     expect(auth.signOutCalls).toBe(0);
   });
 
-  it('given unsynced work, then the warning opens with "Cancelar" focused', async () => {
+  it.each([{ name: 'given unsynced work, then the warning opens with "Cancelar" focused' }])('$name', async () => {
     // given
     const { press, dialog, auth, root } = await open({ warn: true });
     // when
@@ -259,7 +259,7 @@ describe('AboutPage sign-out', () => {
     expect(router.url).toBe('/sobre');
   });
 
-  it('given the dialog, when going back, then it closes and About stays', async () => {
+  it.each([{ name: 'given the dialog, when going back, then it closes and About stays' }])('$name', async () => {
     // given
     const { press, dialog, router, fixture, auth } = await open({ warn: true });
     await press();
@@ -273,7 +273,7 @@ describe('AboutPage sign-out', () => {
     expect(auth.signOutCalls).toBe(0);
   });
 
-  it('given the dialog, when the app navigates, then it is not held back', async () => {
+  it.each([{ name: 'given the dialog, when the app navigates, then it is not held back' }])('$name', async () => {
     // given
     const { press, router, fixture, root } = await open({ warn: true });
     await press();
@@ -285,7 +285,7 @@ describe('AboutPage sign-out', () => {
     expect(root.querySelector('[role="alertdialog"]')).toBeNull();
   });
 
-  it('given a forced update, then the open dialog closes without signing out', async () => {
+  it.each([{ name: 'given a forced update, then the open dialog closes without signing out' }])('$name', async () => {
     // given
     const { press, dialog, forcing, fixture, auth } = await open({ warn: true });
     await press();
@@ -299,7 +299,7 @@ describe('AboutPage sign-out', () => {
     expect(auth.signOutCalls).toBe(0);
   });
 
-  it('given "Sair mesmo assim", then it signs out', async () => {
+  it.each([{ name: 'given "Sair mesmo assim", then it signs out' }])('$name', async () => {
     // given
     const { press, dialog, auth } = await open({ warn: true });
     await press();
@@ -310,7 +310,7 @@ describe('AboutPage sign-out', () => {
     expect(await dialog.isOpen()).toBe(false);
   });
 
-  it('given nothing unsynced, then it signs out at once, busy and only once', async () => {
+  it.each([{ name: 'given nothing unsynced, then it signs out at once, busy and only once' }])('$name', async () => {
     // given
     const { press, dialog, auth, action } = await open();
     // when

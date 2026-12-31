@@ -32,7 +32,7 @@ describe('buildRoutes', () => {
 describe('buildRoutes guards', () => {
   const routes = buildRoutes(catalogRoute);
 
-  it('given the sign-in route, then it is bare, titled Entrar and for guests only', () => {
+  it.each([{ name: 'given the sign-in route, then it is bare, titled Entrar and for guests only' }])('$name', () => {
     // given / when
     const entrar = routes.find((entry) => entry.path === 'entrar');
     // then

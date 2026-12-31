@@ -39,7 +39,7 @@ describe('Outbox', () => {
     expect(await db().outbox.count()).toBe(input.rows.length);
   });
 
-  it('given the class, when its members are listed, then it has no write or delete', () => {
+  it.each([{ name: 'given the class, when its members are listed, then it has no write or delete' }])('$name', () => {
     // given / when
     const members = Object.getOwnPropertyNames(Outbox.prototype);
     // then

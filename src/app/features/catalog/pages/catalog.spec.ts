@@ -52,7 +52,7 @@ describe('CatalogPage', () => {
     for (const value of values) expect(found).toContain(value);
   });
 
-  it('given the page, then one text input is bound to a typed reactive form control', () => {
+  it.each([{ name: 'given the page, then one text input is bound to a typed reactive form control' }])('$name', () => {
     // given / when
     const { page, root } = render();
     // then
@@ -60,7 +60,7 @@ describe('CatalogPage', () => {
     expect(root.querySelectorAll('.sspc-catalog__field input').length).toBe(1);
   });
 
-  it('given the catalogue, then a scoped wrapper shows the opposite theme with its own color-scheme', () => {
+  it.each([{ name: 'given the catalogue, then a scoped wrapper shows the opposite theme with its own color-scheme' }])('$name', () => {
     // given / when
     const { root } = render();
     const wrapper = root.querySelector('[data-theme="dark"], [data-theme="light"]') as HTMLElement | null;

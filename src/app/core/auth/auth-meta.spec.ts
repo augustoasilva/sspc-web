@@ -133,7 +133,7 @@ describe('AuthMeta', () => {
     expect(await read()).toBeNull();
   });
 
-  it('given extra fields on the identity, when saved, then only id, name and email are kept', async () => {
+  it.each([{ name: 'given extra fields on the identity, when saved, then only id, name and email are kept' }])('$name', async () => {
     // given
     const response = { ...user, password: 'synthetic', token: 'synthetic' };
     // when
@@ -144,7 +144,7 @@ describe('AuthMeta', () => {
     expect(await keys()).toEqual(['user']);
   });
 
-  it('given every record, when each is removed, then nothing is left', async () => {
+  it.each([{ name: 'given every record, when each is removed, then nothing is left' }])('$name', async () => {
     // given
     await meta.saveUser(user);
     await meta.saveLastEmail(user.email);

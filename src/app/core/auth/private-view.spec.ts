@@ -18,7 +18,8 @@ import { UnsavedWork } from '../unsaved-work';
 import { Auth } from './auth';
 import { AUTH_CHANNEL } from './auth-channel';
 import { authGuard, guestGuard } from './auth-guard';
-import { PrivateView, VEILED_CLASS } from './private-view';
+import { AuthMeta } from './auth-meta';
+import { PrivateView, RECHECK_RETRY_MS, VEILED_CLASS } from './private-view';
 
 declare function setImmediate(callback: () => void): void;
 const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -79,7 +80,7 @@ describe('PrivateView', () => {
   // What a sign-out in another view leaves in the shared storage.
   const signedOutElsewhere = () => db().meta.clear();
 
-  it('given another view signs out, then this one clears and shows sign-in', async () => {
+  it.each([{ name: 'given another view signs out, then this one clears and shows sign-in' }])('$name', async () => {
     // given
     const { auth, router } = await open();
     await signedOutElsewhere();
@@ -92,7 +93,7 @@ describe('PrivateView', () => {
     expect(router.url).toBe('/entrar');
   });
 
-  it('given a message while the saved identity is still there, then nothing changes', async () => {
+  it.each([{ name: 'given a message while the saved identity is still there, then nothing changes' }])('$name', async () => {
     // given
     const { auth, router } = await open();
     // when
@@ -103,7 +104,7 @@ describe('PrivateView', () => {
     expect(router.url).toBe('/sobre');
   });
 
-  it('given unsaved text in this view, then it is saved before the view is cleared', async () => {
+  it.each([{ name: 'given unsaved text in this view, then it is saved before the view is cleared' }])('$name', async () => {
     // given
     const { auth } = await open();
     const source = new FakeUnsavedSource('reject');
@@ -124,7 +125,7 @@ describe('PrivateView', () => {
     expect(source.dirty()).toBe(false);
   });
 
-  it('given the page is about to freeze, then private content is hidden', async () => {
+  it.each([{ name: 'given the page is about to freeze, then private content is hidden' }])('$name', async () => {
     // given
     await open();
     // when
@@ -159,7 +160,63 @@ describe('PrivateView', () => {
     expect(auth.status()).toBe(output.status);
   });
 
-  it('given a first pageshow, then nothing is hidden or rechecked', async () => {
+  it.each([{ name: 'given a restored page whose identity cannot be read, then it stays covered until it can' }])('$name', async () => {
+    // given
+    const { router } = await open();
+    const read = vi.spyOn(TestBed.inject(AuthMeta), 'readUser').mockRejectedValue(new Error('x'));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    page('pagehide', true);
+    // when
+    page('pageshow', true);
+    await settle();
+    // then
+    expect(veiled()).toBe(true);
+    // when
+    read.mockRestore();
+    await vi.advanceTimersByTimeAsync(RECHECK_RETRY_MS);
+    await settle();
+    // then
+    expect(veiled()).toBe(false);
+    expect(router.url).toBe('/sobre');
+    vi.useRealTimers();
+  });
+
+  it.each([{ name: 'given a restored page while a sign-out elsewhere is still ending, then it stays covered' }])('$name', async () => {
+    // given
+    const { auth, router } = await open();
+    const source = new FakeUnsavedSource('resolve');
+    let finish = () => undefined as void;
+    TestBed.runInInjectionContext(() =>
+      TestBed.inject(UnsavedWork).register({
+        dirty: source.dirty,
+        flush: () =>
+          new Promise<void>((resolve) => {
+            finish = () => {
+              source.dirty.set(false);
+              resolve();
+            };
+          }),
+      }),
+    );
+    await signedOutElsewhere();
+    channel.receive('signed-out');
+    await settle();
+    page('pagehide', true);
+    // when
+    page('pageshow', true);
+    await settle();
+    // then
+    expect(auth.ending()).toBe(true);
+    expect(veiled()).toBe(true);
+    // when
+    finish();
+    await settle();
+    // then
+    expect(veiled()).toBe(false);
+    expect(router.url).toBe('/entrar');
+  });
+
+  it.each([{ name: 'given a first pageshow, then nothing is hidden or rechecked' }])('$name', async () => {
     // given
     const { router } = await open();
     // when
@@ -170,7 +227,7 @@ describe('PrivateView', () => {
     expect(router.url).toBe('/sobre');
   });
 
-  it('given a signed-out person, when going back to a private screen, then sign-in shows', async () => {
+  it.each([{ name: 'given a signed-out person, when going back to a private screen, then sign-in shows' }])('$name', async () => {
     // given
     const { router } = await open();
     await signedOutElsewhere();

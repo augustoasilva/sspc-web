@@ -69,6 +69,7 @@ export class AppUpdate {
   private retrySave: (() => void) | undefined;
   private scheduled: ReturnType<typeof setTimeout> | undefined;
   private attemptInMemory: Attempt | null = null;
+  private unwritten = false;
   // What the worker said: a build is downloaded and waiting, or there is none newer.
   private newerReady = false;
   private noNewer = false;
@@ -146,9 +147,14 @@ export class AppUpdate {
 
   private apply(): void {
     this.state.set('applying');
+    // A `426` that arrived meanwhile owns the restart, which waits for the text to be saved.
     this.swUpdate.activateUpdate().then(
-      () => this.reload(),
-      () => this.state.set('failed'),
+      () => {
+        if (!this.forced()) this.reload();
+      },
+      () => {
+        if (!this.forced()) this.state.set('failed');
+      },
     );
   }
 
@@ -232,6 +238,8 @@ export class AppUpdate {
     // What was typed during the download, and a logout sent during it.
     await this.saveTypedText();
     await this.auth.settleSignOut();
+    // And what was typed while that logout was waited for.
+    if (this.unsaved.hasUnsaved()) await this.saveTypedText();
     this.writeAttempt(true);
     this.reloading = true;
     this.reload();
@@ -289,8 +297,10 @@ export class AppUpdate {
     }, wait);
   }
 
-  // The copy in memory stands in where storage is refused.
+  // The copy in memory stands in where storage is refused. After a refused write it is the
+  // latest one, whatever storage still holds.
   private readAttempt(): Attempt | null {
+    if (this.unwritten) return this.attemptInMemory;
     try {
       const saved = JSON.parse(localStorage.getItem(ATTEMPT_KEY) ?? 'null') as Attempt | null;
       return typeof saved?.version === 'string' && typeof saved.at === 'number' ? saved : null;
@@ -307,8 +317,10 @@ export class AppUpdate {
     this.attemptInMemory = attempt;
     try {
       localStorage.setItem(ATTEMPT_KEY, JSON.stringify(attempt));
+      this.unwritten = false;
     } catch {
       // Kept in memory only.
+      this.unwritten = true;
     }
   }
 

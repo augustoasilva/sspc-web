@@ -98,6 +98,14 @@ A full navigation first shows a neutral shell while resolving local state. Ignor
 7. The sign-in page shows the "session ended" banner and prefills `lastEmail`.
 8. Clear `ending` when the navigation finishes.
 
+Changes of person and of screen:
+
+- A `200` from `/me` naming another account than the one shown waits for a typing pause and a durable save under the outgoing account before the saved identity or any draft changes.
+- A background `200` that signs a guest in while `/entrar` shows goes to the validated `returnTo` or `/`, unless a sign-in was submitted meanwhile.
+- Leaving a private screen saves dirty sources first. It is refused when a save fails, while the session is ending, and, after a `426`, while any text is unsaved; the shell then offers a retry.
+- A restored page stays hidden until the saved identity has been read and no transition is pending; a failed read is retried.
+- Sign-in, sign-out and identity requests refuse redirects; sign-in needs `204` and identity `200`.
+
 Before submitting sign-out, flush each dirty source under FR-016a. If blocked, keep the text and allow retry. On sign-out, propagate the cleared local auth state to other open app views. Hide private content before freezing a page and recheck auth state on restoration.
 
 ## Forced update sequence (`AppUpdate.forceUpdate()`)

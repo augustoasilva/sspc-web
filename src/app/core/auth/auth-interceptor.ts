@@ -7,6 +7,7 @@ import { AppUpdate } from '../app-update';
 import { AppVersion } from '../app-version';
 import { appVersionHeader } from './app-version-header';
 import { Auth } from './auth';
+import { BEFORE_UPDATE } from './before-update';
 
 // The only route behind the version gate: any other answer from it means the app is accepted.
 const GATED = '/api/v1/sync';
@@ -23,8 +24,10 @@ export const authInterceptor: HttpInterceptorFn = (request, next) => {
   const answered = (status: number, redirected: boolean) => {
     // No status means no answer came, and a redirect says nothing about this origin.
     if (!status || redirected) return;
-    if (status === 426) void injector.get(AppUpdate).forceUpdate();
-    else if (url.pathname === GATED) injector.get(AppUpdate).gateAnswered();
+    if (status === 426) {
+      request.context.get(BEFORE_UPDATE)();
+      void injector.get(AppUpdate).forceUpdate();
+    } else if (url.pathname === GATED) injector.get(AppUpdate).gateAnswered();
   };
   const sent = next(request.clone({ setHeaders: { 'X-App-Version': version } })).pipe(
     tap({

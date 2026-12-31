@@ -111,7 +111,7 @@ describe('TypingPause', () => {
     },
   );
 
-  it('given two waiters, when the pause comes, then both resolve together', async () => {
+  it.each([{ name: 'given two waiters, when the pause comes, then both resolve together' }])('$name', async () => {
     // given
     await run('type');
     const resolved: number[] = [];

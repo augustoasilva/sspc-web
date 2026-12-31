@@ -11,6 +11,16 @@ describe('appVersionHeader', () => {
     { name: 'given two parts only', input: '1.2', output: '0.0.0' },
     { name: 'given an empty string', input: '', output: '0.0.0' },
     { name: 'given text with no version', input: 'garbage', output: '0.0.0' },
+    { name: 'given trailing text', input: '1.2.3garbage', output: '0.0.0' },
+    { name: 'given a fourth part', input: '1.2.3.4', output: '0.0.0' },
+    { name: 'given an empty suffix', input: '1.2.3-', output: '0.0.0' },
+    { name: 'given a space in the suffix', input: '1.2.3+a b', output: '0.0.0' },
+    { name: 'given a release candidate with build data', input: '2.0.0-rc.10+sha.5', output: '2.0.0' },
+    {
+      name: 'given a very large part',
+      input: '1000000000000000000000.0.1',
+      output: '1000000000000000000000.0.1',
+    },
   ])('$name, then the header is $output', ({ input, output }) => {
     // given / when
     const header = appVersionHeader(input);

@@ -1,7 +1,8 @@
 // Route guards (contracts/auth-client.md §Functional guards). They read signals and the local
 // copy; the one request is `authGuard`'s wait for `/me` when nothing is saved.
-import { inject } from '@angular/core';
+import { Injector, inject } from '@angular/core';
 import { CanActivateFn, CanDeactivateFn, Router } from '@angular/router';
+import { AppUpdate } from '../app-update';
 import { UnsavedWork } from '../unsaved-work';
 import { Auth } from './auth';
 import { AuthMeta } from './auth-meta';
@@ -30,7 +31,25 @@ export const guestGuard: CanActivateFn = async () => {
   return auth.status() === 'authenticated' ? router.createUrlTree(['/']) : true;
 };
 
-// While the session is ending, a screen with unsaved text is not left, so that the text is not
-// dropped with it (FR-016a).
-export const keepTextGuard: CanDeactivateFn<unknown> = () =>
-  !(inject(Auth).ending() && inject(UnsavedWork).hasUnsaved());
+// A screen with unsaved text is saved before it is left, so that the text is not dropped with it
+// (FR-016a, Principle I). It stays while the session is ending, when a save fails, and, once the
+// server requires an update, while any text is unsaved.
+export const keepTextGuard: CanDeactivateFn<unknown> = (_component, _route, _state, next) => {
+  const auth = inject(Auth);
+  const work = inject(UnsavedWork);
+  const injector = inject(Injector);
+  const leave = () => {
+    work.blockedRoute.set(null);
+    return true;
+  };
+  if (!work.hasUnsaved()) return leave();
+  if (auth.ending()) return false;
+  // Signed out: the session end or the sign-out has already saved what it could.
+  if (auth.status() !== 'authenticated') return leave();
+  return work.flushAll().then((blocked) => {
+    const forced = blocked.length > 0 && injector.get(AppUpdate).forced();
+    if (!blocked.some(({ reason }) => forced || reason === 'save-failed')) return leave();
+    work.blockedRoute.set(next.url);
+    return false;
+  });
+};

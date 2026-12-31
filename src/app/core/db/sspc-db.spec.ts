@@ -32,7 +32,7 @@ describe('SspcDb', () => {
     expect(schema.indexes.map((index) => index.name)).toEqual(output.indexes);
   });
 
-  it('given no override, when the token is injected, then it gives one shared SspcDb', () => {
+  it.each([{ name: 'given no override, when the token is injected, then it gives one shared SspcDb' }])('$name', () => {
     // given
     TestBed.resetTestingModule();
     // when

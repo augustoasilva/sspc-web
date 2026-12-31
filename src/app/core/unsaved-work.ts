@@ -21,6 +21,8 @@ export class UnsavedWork {
   private readonly outbox = inject(Outbox);
   private readonly sources = signal<ReadonlySet<UnsavedSource>>(new Set());
   private owner: string | null = null;
+  // Where a navigation was refused because text could not be saved; the shell offers a retry.
+  readonly blockedRoute = signal<string | null>(null);
   readonly hasUnsaved = computed(() => [...this.sources()].some((source) => source.dirty()));
 
   // Registers a dirty signal with no save routine.

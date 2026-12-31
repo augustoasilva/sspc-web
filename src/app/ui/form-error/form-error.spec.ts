@@ -55,7 +55,7 @@ describe('SspcFormError', () => {
     expect(await error.hasIcon()).toBe(output !== '');
   });
 
-  it('given an id, then the polite live region carries it', async () => {
+  it.each([{ name: 'given an id, then the polite live region carries it' }])('$name', async () => {
     // given / when
     const { error } = await setup('A');
     // then

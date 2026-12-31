@@ -1,3 +1,4 @@
+import { expectNoA11yViolations } from '@sspc/testing/a11y';
 // Table-driven shell spec (T047): connection chip, title and back control per route,
 // and tab navigation through the router.
 import { computed, signal } from '@angular/core';
@@ -94,7 +95,7 @@ describe('App shell', () => {
     expect(shown?.querySelector('button') !== null).toBe(banner.hasButton);
   });
 
-  it('given the shell starts, when it renders, then it makes no network request (offline start, FR-005)', async () => {
+  it.each([{ name: 'given the shell starts, when it renders, then it makes no network request (offline start, FR-005)' }])('$name', async () => {
     // given
     const fetchSpy = vi.fn();
     vi.stubGlobal('fetch', fetchSpy);
@@ -137,7 +138,7 @@ describe('App shell', () => {
     expect(await appBar.hasBack()).toBe(back);
   });
 
-  it('given the home route, when the Perfil tab is selected, then the router goes to /sobre', async () => {
+  it.each([{ name: 'given the home route, when the Perfil tab is selected, then the router goes to /sobre' }])('$name', async () => {
     // given
     const { fixture, router, tabs } = await setup('/', true);
     // when
@@ -149,7 +150,7 @@ describe('App shell', () => {
     expect(await tabs.currentLabel()).toBe('Perfil');
   });
 
-  it('given the about route, when the back control is pressed, then the router goes to home', async () => {
+  it.each([{ name: 'given the about route, when the back control is pressed, then the router goes to home' }])('$name', async () => {
     // given
     const { fixture, router, appBar } = await setup('/sobre', true);
     // when
@@ -201,7 +202,7 @@ describe('App update flow', () => {
     vi.unstubAllGlobals();
   });
 
-  it('given a new version is ready, then the info banner shows Nova versão disponível with one action Atualizar and no close control', async () => {
+  it.each([{ name: 'given a new version is ready, then the info banner shows Nova versão disponível with one action Atualizar and no close control' }])('$name', async () => {
     // given
     const { root, swUpdate, flush } = await setupUpdate();
     // when
@@ -215,7 +216,7 @@ describe('App update flow', () => {
     expect(buttons[0].textContent?.trim()).toBe('Atualizar');
   });
 
-  it('given the banner is shown, when the route changes, then it stays on screen', async () => {
+  it.each([{ name: 'given the banner is shown, when the route changes, then it stays on screen' }])('$name', async () => {
     // given
     const { root, router, swUpdate, flush } = await setupUpdate();
     swUpdate.emitVersionReady();
@@ -253,7 +254,7 @@ describe('App update flow', () => {
     expect(reload.mock.calls.length > 0).toBe(reloads);
   });
 
-  it('given the dialog is open, when Agora não is chosen, then the dialog closes, the banner stays and the text is kept', async () => {
+  it.each([{ name: 'given the dialog is open, when Agora não is chosen, then the dialog closes, the banner stays and the text is kept' }])('$name', async () => {
     // given
     const { root, swUpdate, dirty, flush } = await setupUpdate({ unsaved: true });
     swUpdate.emitVersionReady();
@@ -269,7 +270,7 @@ describe('App update flow', () => {
     expect(dirty()).toBe(true);
   });
 
-  it('given the update fails, then the error banner shows the failure copy with Tentar de novo', async () => {
+  it.each([{ name: 'given the update fails, then the error banner shows the failure copy with Tentar de novo' }])('$name', async () => {
     // given
     const { root, swUpdate, flush } = await setupUpdate();
     swUpdate.activateResult = 'reject';
@@ -346,7 +347,7 @@ describe('App bare shell', () => {
     expect(has('[data-slot="banner"]')).toBe(true);
   });
 
-  it('given the bare route, when a new version is ready, then its banner still shows', async () => {
+  it.each([{ name: 'given the bare route, when a new version is ready, then its banner still shows' }])('$name', async () => {
     // given
     const { fixture, swUpdate, has } = await render('/entrar', 'unauthenticated');
     // when
@@ -357,7 +358,7 @@ describe('App bare shell', () => {
     expect(has('[data-slot="banner"] sspc-banner')).toBe(true);
   });
 
-  it('given an insecure origin on the sign-in route, then the page owns the only notice', async () => {
+  it.each([{ name: 'given an insecure origin on the sign-in route, then the page owns the only notice' }])('$name', async () => {
     // given / when
     const { has } = await render('/entrar', 'unauthenticated', false);
     // then
@@ -502,7 +503,27 @@ describe('App blocked session end', () => {
     expect(auth.retryCalls).toBe(1);
   });
 
-  it('given the save succeeds, then the banner goes away', async () => {
+  it.each([
+    { name: 'given a screen could not be left, then a banner offers to try again', input: false },
+    { name: 'given the session end banner is showing, then only that one shows', input: true },
+  ])('$name', async ({ input }) => {
+    // given
+    const { auth, root, banner, settle } = await render();
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    auth.saveBlocked.set(input);
+    auth.ending.set(input);
+    // when
+    TestBed.inject(UnsavedWork).blockedRoute.set('/sobre');
+    await settle();
+    // then
+    expect(root.querySelectorAll('[data-slot="banner"] sspc-banner').length).toBe(1);
+    expect(banner()?.textContent).toContain(MESSAGE);
+    await expectNoA11yViolations(banner() as HTMLElement);
+    banner()?.querySelector('button')?.click();
+    expect(navigate).toHaveBeenCalledTimes(input ? 0 : 1);
+  });
+
+  it.each([{ name: 'given the save succeeds, then the banner goes away' }])('$name', async () => {
     // given
     const { auth, banner, settle } = await render();
     auth.saveBlocked.set(true);
@@ -557,7 +578,7 @@ describe('App session end', () => {
     return { fixture, root, router, http, answer, shows };
   }
 
-  it('given the server says 401, then sign-in shows once, explains and has the email', async () => {
+  it.each([{ name: 'given the server says 401, then sign-in shows once, explains and has the email' }])('$name', async () => {
     // given
     const { root, router, answer, shows } = await launch(true);
     void router.navigateByUrl('/sobre');
@@ -576,7 +597,7 @@ describe('App session end', () => {
     expect((await db().meta.get('user'))?.value).toBeUndefined();
   });
 
-  it('given nothing saved, then private data shows only for what /me establishes', async () => {
+  it.each([{ name: 'given nothing saved, then private data shows only for what /me establishes' }])('$name', async () => {
     // given
     const { root, router, answer, shows } = await launch(false);
     void router.navigateByUrl('/sobre');
@@ -707,7 +728,7 @@ describe('App update banners', () => {
     expect(update.tap).toHaveBeenCalledTimes(output === 'tap' ? 1 : 0);
   });
 
-  it('given both a session end and an update blocked on a save, then one banner shows', async () => {
+  it.each([{ name: 'given both a session end and an update blocked on a save, then one banner shows' }])('$name', async () => {
     // given
     const { update, auth, shown } = await open('/sobre');
     auth.saveBlocked.set(true);

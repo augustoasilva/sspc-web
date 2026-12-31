@@ -27,28 +27,40 @@ interface ReturnTo {
 }
 
 type ExpiringKey = 'lastEmail' | 'returnTo';
+type MetaKey = 'user' | ExpiringKey;
+
+// The keys of records that should be gone and could not be deleted. It names no one.
+export const CLEANUP_KEY = 'sspc.auth.cleanup';
 
 @Injectable({ providedIn: 'root' })
 export class AuthMeta {
   private readonly db = inject(SSPC_DB);
+  // Stands in for `localStorage` once a write to it has been refused.
+  private pendingInMemory = new Set<MetaKey>();
+  private unwritten = false;
 
   async readUser(): Promise<SavedUser | null> {
+    if (this.pending().has('user')) {
+      await this.remove('user');
+      return null;
+    }
     const value = (await this.db.meta.get('user'))?.value;
     return isUser(value) ? pickUser(value) : null;
   }
 
   async saveUser(user: SavedUser): Promise<void> {
-    await this.db.meta.put({ key: 'user', value: pickUser(user) });
+    await this.put('user', pickUser(user));
   }
 
+  // The three removals never fail: what cannot be deleted now is hidden and deleted later.
   async removeUser(): Promise<void> {
-    await this.db.meta.delete('user');
+    await this.remove('user');
   }
 
   // Called when the session ends: the 24 hours start now.
   async saveLastEmail(email: string): Promise<void> {
     const value: LastEmail = { email, expiresAt: Date.now() + PREFILL_TTL_MS };
-    await this.db.meta.put({ key: 'lastEmail', value });
+    await this.put('lastEmail', value);
   }
 
   async readLastEmail(): Promise<LastEmail | null> {
@@ -57,7 +69,7 @@ export class AuthMeta {
   }
 
   async removeLastEmail(): Promise<void> {
-    await this.db.meta.delete('lastEmail');
+    await this.remove('lastEmail');
   }
 
   // Pass the owner only for a server-ended session. An unsafe path is not stored.
@@ -68,7 +80,7 @@ export class AuthMeta {
       ownerId === undefined
         ? { path: safe }
         : { path: safe, ownerId, expiresAt: Date.now() + PREFILL_TTL_MS };
-    await this.db.meta.put({ key: 'returnTo', value });
+    await this.put('returnTo', value);
   }
 
   // The path for this account, or null. Another account's path is not returned.
@@ -80,12 +92,14 @@ export class AuthMeta {
   }
 
   async removeReturnTo(): Promise<void> {
-    await this.db.meta.delete('returnTo');
+    await this.remove('returnTo');
   }
 
   // When the next record expires, or null; for the one timer that deletes it.
   async nextExpiry(): Promise<number | null> {
-    const records = await this.db.meta.bulkGet(['lastEmail', 'returnTo']);
+    const pending = this.pending();
+    const keys = (['lastEmail', 'returnTo'] as const).filter((key) => !pending.has(key));
+    const records = await this.db.meta.bulkGet(keys);
     const times = records
       .map((record) => record?.value)
       .flatMap((value) =>
@@ -96,13 +110,18 @@ export class AuthMeta {
 
   // Deletes what has expired; for launch and resume.
   async expireStale(): Promise<void> {
+    for (const key of this.pending()) await this.remove(key);
     await this.readLive('lastEmail');
     await this.readLive('returnTo');
   }
 
   // Reads a record and deletes it first if it has expired, in one transaction so that a newer
   // record written meanwhile is not the one deleted.
-  private readLive(key: ExpiringKey): Promise<unknown> {
+  private async readLive(key: ExpiringKey): Promise<unknown> {
+    if (this.pending().has(key)) {
+      await this.remove(key);
+      return undefined;
+    }
     return this.db.transaction('rw', this.db.meta, async () => {
       const value = (await this.db.meta.get(key))?.value;
       if (
@@ -116,6 +135,52 @@ export class AuthMeta {
       return value;
     });
   }
+
+  // A new record replaces one that was waiting to be deleted.
+  private async put(key: MetaKey, value: unknown): Promise<void> {
+    await this.db.meta.put({ key, value });
+    this.setPending(key, false);
+  }
+
+  private async remove(key: MetaKey): Promise<void> {
+    try {
+      await this.db.meta.delete(key);
+      this.setPending(key, false);
+    } catch {
+      this.setPending(key, true);
+    }
+  }
+
+  private pending(): Set<MetaKey> {
+    if (!this.unwritten) {
+      try {
+        const saved: unknown = JSON.parse(localStorage.getItem(CLEANUP_KEY) ?? '[]');
+        return new Set(Array.isArray(saved) ? saved.filter(isMetaKey) : []);
+      } catch {
+        // The copy in memory answers.
+      }
+    }
+    return new Set(this.pendingInMemory);
+  }
+
+  private setPending(key: MetaKey, waiting: boolean): void {
+    const keys = this.pending();
+    if (keys.has(key) === waiting) return;
+    if (waiting) keys.add(key);
+    else keys.delete(key);
+    this.pendingInMemory = keys;
+    try {
+      if (keys.size) localStorage.setItem(CLEANUP_KEY, JSON.stringify([...keys]));
+      else localStorage.removeItem(CLEANUP_KEY);
+      this.unwritten = false;
+    } catch {
+      this.unwritten = true;
+    }
+  }
+}
+
+function isMetaKey(value: unknown): value is MetaKey {
+  return value === 'user' || value === 'lastEmail' || value === 'returnTo';
 }
 
 // The route table is the caller's to check; here only the shape of the path is.

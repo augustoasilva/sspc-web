@@ -67,7 +67,7 @@ describe('SspcTextField', () => {
     document.body.replaceChildren();
   });
 
-  it('given a label, then it is bound to the input', async () => {
+  it.each([{ name: 'given a label, then it is bound to the input' }])('$name', async () => {
     // given / when
     const { field } = await setup();
     // then
@@ -75,7 +75,7 @@ describe('SspcTextField', () => {
     expect(await field.isLabelBound()).toBe(true);
   });
 
-  it('given an email type, then the input gets the type, autocomplete and inputmode', async () => {
+  it.each([{ name: 'given an email type, then the input gets the type, autocomplete and inputmode' }])('$name', async () => {
     // given / when
     const { field } = await setup({ type: 'email' });
     // then
@@ -98,7 +98,7 @@ describe('SspcTextField', () => {
     expect(await field.attribute('maxlength')).toBeNull();
   });
 
-  it('given a value set by the form control, then the input shows it and no attribute has it', async () => {
+  it.each([{ name: 'given a value set by the form control, then the input shows it and no attribute has it' }])('$name', async () => {
     // given
     const { host, field, root } = await setup();
     // when
@@ -190,7 +190,7 @@ describe('SspcTextField', () => {
     expect(await field.isRevealPressed()).toBe(false);
   });
 
-  it('given focus moves from the input to the control, then the password stays shown', async () => {
+  it.each([{ name: 'given focus moves from the input to the control, then the password stays shown' }])('$name', async () => {
     // given
     const { field, root } = await setup({ value: 'synthetic' });
     await field.focus();
@@ -201,21 +201,21 @@ describe('SspcTextField', () => {
     expect(await field.inputType()).toBe('text');
   });
 
-  it('given a tag, then it is shown next to the label', async () => {
+  it.each([{ name: 'given a tag, then it is shown next to the label' }])('$name', async () => {
     // given / when
     const { field } = await setup({ tag: 'Privado' });
     // then
     expect(await field.tag()).toBe('Privado');
   });
 
-  it('given a disabled control, then the input is disabled', async () => {
+  it.each([{ name: 'given a disabled control, then the input is disabled' }])('$name', async () => {
     // given / when
     const { field } = await setup({ disabled: true });
     // then
     expect(await field.isDisabled()).toBe(true);
   });
 
-  it('given focus, then the input is focused', async () => {
+  it.each([{ name: 'given focus, then the input is focused' }])('$name', async () => {
     // given
     const { field } = await setup();
     // when

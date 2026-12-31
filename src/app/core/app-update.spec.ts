@@ -140,7 +140,7 @@ describe('AppUpdate', () => {
     expect(s.update.state()).toBe(output);
   });
 
-  it('given ready and unsaved text, when Atualizar is tapped, then activateUpdate is not called until the user confirms', () => {
+  it.each([{ name: 'given ready and unsaved text, when Atualizar is tapped, then activateUpdate is not called until the user confirms' }])('$name', () => {
     // given
     const s = setup({ unsaved: true });
     s.swUpdate.emitVersionReady();
@@ -150,7 +150,7 @@ describe('AppUpdate', () => {
     expect(s.swUpdate.activateCount).toBe(0);
   });
 
-  it('given ready with no unsaved text, when Atualizar is tapped, then the page reloads once the update is activated', async () => {
+  it.each([{ name: 'given ready with no unsaved text, when Atualizar is tapped, then the page reloads once the update is activated' }])('$name', async () => {
     // given
     const s = setup({ unsaved: false });
     s.swUpdate.emitVersionReady();
@@ -162,7 +162,7 @@ describe('AppUpdate', () => {
     expect(s.reload).toHaveBeenCalledTimes(1);
   });
 
-  it('given applying, when activateUpdate rejects, then the state is failed and the page does not reload', async () => {
+  it.each([{ name: 'given applying, when activateUpdate rejects, then the state is failed and the page does not reload' }])('$name', async () => {
     // given
     const s = setup({ unsaved: false, activateResult: 'reject' });
     s.swUpdate.emitVersionReady();
@@ -174,7 +174,7 @@ describe('AppUpdate', () => {
     expect(s.reload).not.toHaveBeenCalled();
   });
 
-  it('given ready and a newer version arrives, then one activation lands on the latest version', async () => {
+  it.each([{ name: 'given ready and a newer version arrives, then one activation lands on the latest version' }])('$name', async () => {
     // given
     const s = setup({ unsaved: false });
     s.swUpdate.emitVersionReady();
@@ -186,7 +186,7 @@ describe('AppUpdate', () => {
     expect(s.swUpdate.activateCount).toBe(1);
   });
 
-  it('given tapping while offline, when Atualizar is tapped, then the update applies as it does online', async () => {
+  it.each([{ name: 'given tapping while offline, when Atualizar is tapped, then the update applies as it does online' }])('$name', async () => {
     // given
     Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false });
     const s = setup({ unsaved: false });
@@ -223,7 +223,7 @@ describe('AppUpdate', () => {
     expect(s.update.state()).toBe(state);
   });
 
-  it('given a check ran 1 s ago, when the app becomes visible, then the check waits for the window and runs within 5 s of the trigger', () => {
+  it.each([{ name: 'given a check ran 1 s ago, when the app becomes visible, then the check waits for the window and runs within 5 s of the trigger' }])('$name', () => {
     // given
     const s = setup();
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
@@ -238,7 +238,7 @@ describe('AppUpdate', () => {
     expect(s.swUpdate.checkCount).toBe(2);
   });
 
-  it('given a check ran 1 s ago and a newer version is deployed, when the app becomes visible, then the notice appears within 5 s of the trigger', () => {
+  it.each([{ name: 'given a check ran 1 s ago and a newer version is deployed, when the app becomes visible, then the notice appears within 5 s of the trigger' }])('$name', () => {
     // given
     const s = setup();
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
@@ -251,7 +251,7 @@ describe('AppUpdate', () => {
     expect(s.update.state()).toBe('ready');
   });
 
-  it('given several triggers inside the window, when they arrive, then one deferred check runs', () => {
+  it.each([{ name: 'given several triggers inside the window, when they arrive, then one deferred check runs' }])('$name', () => {
     // given
     const s = setup();
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
@@ -266,7 +266,7 @@ describe('AppUpdate', () => {
     expect(s.swUpdate.checkCount).toBe(2);
   });
 
-  it('given the last check was 5 s or more ago, when the app becomes visible, then a check runs at once', () => {
+  it.each([{ name: 'given the last check was 5 s or more ago, when the app becomes visible, then a check runs at once' }])('$name', () => {
     // given
     const s = setup();
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
@@ -277,7 +277,7 @@ describe('AppUpdate', () => {
     expect(s.swUpdate.checkCount).toBe(2);
   });
 
-  it('given the last check was 5 s or more ago, when the device comes online, then a check runs at once', () => {
+  it.each([{ name: 'given the last check was 5 s or more ago, when the device comes online, then a check runs at once' }])('$name', () => {
     // given
     const s = setup();
     vi.advanceTimersByTime(CHECK_INTERVAL_MS + 1_000);
@@ -342,6 +342,7 @@ describe('AppUpdate with typed text', () => {
 
   afterEach(() => {
     TestBed.resetTestingModule();
+    vi.restoreAllMocks();
     localStorage.clear();
     vi.useRealTimers();
   });
@@ -357,7 +358,7 @@ describe('AppUpdate with typed text', () => {
       return { update, text };
     }
 
-    it('given a source that can save, when confirmed, then it saves before reloading', async () => {
+    it.each([{ name: 'given a source that can save, when confirmed, then it saves before reloading' }])('$name', async () => {
       // given / when
       const { text } = await confirmed('resolve');
       // then
@@ -365,14 +366,14 @@ describe('AppUpdate with typed text', () => {
       expect(reload).toHaveBeenCalledTimes(1);
     });
 
-    it('given a source with no save routine, when confirmed, then it applies', async () => {
+    it.each([{ name: 'given a source with no save routine, when confirmed, then it applies' }])('$name', async () => {
       // given / when
       await confirmed('absent');
       // then
       expect(reload).toHaveBeenCalledTimes(1);
     });
 
-    it('given a failed save, when confirmed, then nothing reloads and tapping asks again', async () => {
+    it.each([{ name: 'given a failed save, when confirmed, then nothing reloads and tapping asks again' }])('$name', async () => {
       // given / when
       const { update, text } = await confirmed('reject');
       // then
@@ -392,7 +393,7 @@ describe('AppUpdate with typed text', () => {
       expect(reload).toHaveBeenCalledTimes(1);
     });
 
-    it('given a failed save and then no unsaved text, when tapped, then it applies at once', async () => {
+    it.each([{ name: 'given a failed save and then no unsaved text, when tapped, then it applies at once' }])('$name', async () => {
       // given
       const { update, text } = await confirmed('reject');
       text.dirty.set(false);
@@ -404,7 +405,78 @@ describe('AppUpdate with typed text', () => {
     });
   });
 
-  it('given a 426, then the update is announced and the session end held at once', () => {
+  describe('a 426 while an optional activation is outstanding', () => {
+    // The optional activation that settles only when the test says so.
+    async function activating() {
+      const update = make();
+      let finish = () => undefined as void;
+      const activate = vi
+        .spyOn(swUpdate, 'activateUpdate')
+        .mockImplementationOnce(() => new Promise((resolve) => (finish = () => resolve(true))));
+      swUpdate.emitVersionReady();
+      update.tap();
+      return { update, activate, finish: () => finish() };
+    }
+
+    it.each([
+      { name: 'given text typed during the activation', input: 'resolve' as const },
+      { name: 'given a save that fails at first', input: 'reject' as const },
+    ])('$name, then the app restarts once and only after the save', async ({ input }) => {
+      // given
+      const { update, finish } = await activating();
+      const text = source(input);
+      swUpdate.checkResult = true;
+      void update.forceUpdate();
+      // when
+      finish();
+      await vi.advanceTimersByTimeAsync(0);
+      // then
+      expect(reload).not.toHaveBeenCalled();
+      // when
+      await run();
+      if (input === 'reject') {
+        expect(update.saveBlocked()).toBe(true);
+        expect(reload).not.toHaveBeenCalled();
+        text.flushResult = 'resolve';
+        update.retryForcedUpdate();
+        await run();
+      }
+      // then
+      expect(text.dirty()).toBe(false);
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it.each([
+    { name: 'given nothing stored', input: null },
+    { name: 'given an older record stored', input: { version: '0.9.0', at: 1 } },
+  ])(
+    'given writes are refused and $name, then the latest attempt still counts',
+    async ({ input }) => {
+      // given
+      if (input) localStorage.setItem(KEY, JSON.stringify(input));
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+        throw new Error('refused');
+      });
+      swUpdate.checkResult = 'unreachable';
+      const update = make();
+      void update.forceUpdate();
+      await run();
+      expect(swUpdate.checkCount).toBeGreaterThan(0);
+      const checks = swUpdate.checkCount;
+      // when
+      void update.forceUpdate();
+      window.dispatchEvent(new Event('online'));
+      await run();
+      // then
+      // Neither the second `426` nor the reconnect starts another attempt.
+      expect(swUpdate.checkCount).toBe(checks);
+      expect(update.state()).toBe('failed');
+      expect(swUpdate.activateCount).toBe(0);
+    },
+  );
+
+  it.each([{ name: 'given a 426, then the update is announced and the session end held at once' }])('$name', () => {
     // given
     const update = make();
     // when
@@ -417,7 +489,7 @@ describe('AppUpdate with typed text', () => {
     expect(reload).not.toHaveBeenCalled();
   });
 
-  it('given someone typing, then nothing starts until the pause and the save', async () => {
+  it.each([{ name: 'given someone typing, then nothing starts until the pause and the save' }])('$name', async () => {
     // given
     const update = make();
     const text = source('resolve');
@@ -436,7 +508,7 @@ describe('AppUpdate with typed text', () => {
     expect(auth.releases).toBe(0);
   });
 
-  it('given text typed during the download, then it is saved before the restart', async () => {
+  it.each([{ name: 'given text typed during the download, then it is saved before the restart' }])('$name', async () => {
     // given
     const update = make();
     swUpdate.checkResult = 'hang';
@@ -451,7 +523,7 @@ describe('AppUpdate with typed text', () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
-  it('given several 426 answers at once, then one update runs', async () => {
+  it.each([{ name: 'given several 426 answers at once, then one update runs' }])('$name', async () => {
     // given
     const update = make();
     // when
@@ -466,7 +538,7 @@ describe('AppUpdate with typed text', () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
-  it('given a newer build, then the record precedes the fetch and the reload', async () => {
+  it.each([{ name: 'given a newer build, then the record precedes the fetch and the reload' }])('$name', async () => {
     // given
     const update = make();
     swUpdate.checkResult = 'hang';
@@ -481,7 +553,7 @@ describe('AppUpdate with typed text', () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
-  it('given a build already downloaded, then it is applied without a new download', async () => {
+  it.each([{ name: 'given a build already downloaded, then it is applied without a new download' }])('$name', async () => {
     // given
     const update = make();
     swUpdate.emitVersionReady();
@@ -511,7 +583,7 @@ describe('AppUpdate with typed text', () => {
     expect(reload).not.toHaveBeenCalled();
   });
 
-  it('given a rejected activation, then the state is failed', async () => {
+  it.each([{ name: 'given a rejected activation, then the state is failed' }])('$name', async () => {
     // given
     const update = make();
     swUpdate.activateResult = 'reject';
@@ -523,7 +595,7 @@ describe('AppUpdate with typed text', () => {
     expect(reload).not.toHaveBeenCalled();
   });
 
-  it('given no answer in 45 seconds, then it fails and a late result never reloads', async () => {
+  it.each([{ name: 'given no answer in 45 seconds, then it fails and a late result never reloads' }])('$name', async () => {
     // given
     const update = make();
     swUpdate.checkResult = 'hang';
@@ -539,7 +611,7 @@ describe('AppUpdate with typed text', () => {
     expect(reload).not.toHaveBeenCalled();
   });
 
-  it('given an offline device, then nothing is fetched and reconnecting retries', async () => {
+  it.each([{ name: 'given an offline device, then nothing is fetched and reconnecting retries' }])('$name', async () => {
     // given
     const update = make();
     connectivity.setOnline(false);
@@ -602,7 +674,7 @@ describe('AppUpdate with typed text', () => {
     expect(reload).toHaveBeenCalledTimes(output);
   });
 
-  it('given an old attempt of this version, then it tries again', async () => {
+  it.each([{ name: 'given an old attempt of this version, then it tries again' }])('$name', async () => {
     // given
     localStorage.setItem(
       KEY,
@@ -616,7 +688,7 @@ describe('AppUpdate with typed text', () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
-  it('given a reload that is still refused, then automatic attempts stop until a manual retry', async () => {
+  it.each([{ name: 'given a reload that is still refused, then automatic attempts stop until a manual retry' }])('$name', async () => {
     // given the record the previous version left
     localStorage.setItem(
       KEY,
@@ -643,7 +715,7 @@ describe('AppUpdate with typed text', () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
-  it('given no newer build, when retried by hand, then one more attempt runs', async () => {
+  it.each([{ name: 'given no newer build, when retried by hand, then one more attempt runs' }])('$name', async () => {
     // given
     const update = make();
     swUpdate.checkResult = false;
@@ -659,7 +731,7 @@ describe('AppUpdate with typed text', () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
-  it('given a gated response after the reload, then the pending check is cleared', async () => {
+  it.each([{ name: 'given a gated response after the reload, then the pending check is cleared' }])('$name', async () => {
     // given
     localStorage.setItem(
       KEY,
@@ -672,7 +744,7 @@ describe('AppUpdate with typed text', () => {
     expect(record()).toEqual({ version: '0.9.0', at: 999_000, awaitingGatedResponse: false });
   });
 
-  it('given no service worker, then only a manual retry reloads, after the save', async () => {
+  it.each([{ name: 'given no service worker, then only a manual retry reloads, after the save' }])('$name', async () => {
     // given
     const update = make({ enabled: false });
     const text = source('resolve');
@@ -720,7 +792,7 @@ describe('AppUpdate with typed text', () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
-  it('given a logout already sent, then it settles before anything restarts', async () => {
+  it.each([{ name: 'given a logout already sent, then it settles before anything restarts' }])('$name', async () => {
     // given
     const update = make();
     auth.pendingSignOut = true;

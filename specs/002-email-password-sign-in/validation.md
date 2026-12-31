@@ -100,6 +100,24 @@ The task was closed with these rows not run. None of them counts as a pass.
 | SC-007 | the warning and the cancellation over 10 repetitions each; US4-2 and US4-3 passed | owner, 2026-12-31 |
 | SC-008 | the failure messages as judged by both owners | owner, 2026-12-31 |
 
+## Follow-up
+
+Open items, tracked so that none is read as a pass. Fill the result and date when one is run, then run `npm run policy`.
+
+The rows above were recorded on the build as it was before the convergence changes (tasks T074 to T087), which touch navigation with unsaved text, account changes, restored pages, sign-in, sign-out and the forced update. Those changes are verified by automated tests only.
+
+| Item | Why it is open | Status |
+|------|----------------|--------|
+| Check 2: reopen after at least 24 hours | the wait was not held | not run |
+| Check 5, US6-1, US6-2 (SC-004): Cache Storage, HTTP cache and app storage on the device | needs Safari Web Inspector on a Mac | not run |
+| SC-001: 10 first sign-ins by someone new to the app | no such person yet | not run |
+| SC-007: 10 warnings and 10 cancellations | fewer than 10 were made | not run |
+| SC-008: failure messages reviewed by both owners | the review was not held | not run |
+| US3-5: simultaneous endings | cannot be provoked by hand; covered by tests | not run |
+| US3-8: weeks offline | cannot be reproduced in one run | not run |
+| Recheck on the iPhone of the rows affected by T074 to T087 | changed after the run | not run |
+| Device cleanup: test site data, Home Screen app, certificate trust | left to the owner | not run |
+
 ## Cleanup
 
 Fill after the run: the synthetic accounts removed, test site data deleted, app removed from the Home Screen, no secret written anywhere.

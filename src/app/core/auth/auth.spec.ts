@@ -98,7 +98,7 @@ describe('Auth', () => {
   const ok: Reply = { status: 204 };
   const identity: Reply = { status: 200, body: me };
 
-  it('given login 204 and me 200, then the identity is saved and the person is signed in', async () => {
+  it.each([{ name: 'given login 204 and me 200, then the identity is saved and the person is signed in' }])('$name', async () => {
     // given
     const meta = TestBed.inject(AuthMeta);
     await meta.saveLastEmail('antigo@example.com');
@@ -137,7 +137,7 @@ describe('Auth', () => {
     expect(await db().meta.get('returnTo')).toBeUndefined();
   });
 
-  it('given a sign-in, then the body carries the trimmed email and the untrimmed password', async () => {
+  it.each([{ name: 'given a sign-in, then the body carries the trimmed email and the untrimmed password' }])('$name', async () => {
     // given
     const auth = TestBed.inject(Auth);
     // when
@@ -235,7 +235,7 @@ describe('Auth', () => {
     expect(held.join()).not.toContain(PASSWORD.trim());
   });
 
-  it('given login succeeds, then the settled callback runs before me is requested', async () => {
+  it.each([{ name: 'given login succeeds, then the settled callback runs before me is requested' }])('$name', async () => {
     // given
     const auth = TestBed.inject(Auth);
     const settled = vi.fn(() => http.expectNone(ME));
@@ -272,7 +272,7 @@ describe('Auth', () => {
     http.expectNone(LOGIN);
   });
 
-  it('given a sign-in in flight, when another is submitted, then it is ignored', async () => {
+  it.each([{ name: 'given a sign-in in flight, when another is submitted, then it is ignored' }])('$name', async () => {
     // given
     const auth = TestBed.inject(Auth);
     void auth.signIn('nome@example.com', PASSWORD);
@@ -316,7 +316,7 @@ describe('Auth', () => {
     http.expectNone(ME);
   });
 
-  it('given an expired prefill at launch, then restore deletes it', async () => {
+  it.each([{ name: 'given an expired prefill at launch, then restore deletes it' }])('$name', async () => {
     // given
     await db().meta.put({ key: 'lastEmail', value: { email: me.email, expiresAt: 1 } });
     // when
@@ -325,7 +325,7 @@ describe('Auth', () => {
     expect(await db().meta.get('lastEmail')).toBeUndefined();
   });
 
-  it('given storage that cannot be read, then restore leaves the person signed out', async () => {
+  it.each([{ name: 'given storage that cannot be read, then restore leaves the person signed out' }])('$name', async () => {
     // given
     vi.spyOn(TestBed.inject(AuthMeta), 'readUser').mockRejectedValue(new Error('no storage'));
     const auth = TestBed.inject(Auth);
@@ -444,7 +444,7 @@ describe('Auth confirmation', () => {
     expect((await db().meta.get('user'))?.value).toEqual(me);
   });
 
-  it('given the device is offline, then confirm sends nothing', async () => {
+  it.each([{ name: 'given the device is offline, then confirm sends nothing' }])('$name', async () => {
     // given
     const auth = await restored();
     connectivity.setOnline(false);
@@ -476,7 +476,7 @@ describe('Auth confirmation', () => {
     },
   );
 
-  it('given no saved identity, when online and me answers 200, then the identity is rebuilt', async () => {
+  it.each([{ name: 'given no saved identity, when online and me answers 200, then the identity is rebuilt' }])('$name', async () => {
     // given
     const auth = await restored(null);
     await db().outbox.add({ id: '1', ownerId: me.id });
@@ -491,7 +491,7 @@ describe('Auth confirmation', () => {
     expect(await db().outbox.count()).toBe(1);
   });
 
-  it('given the account changes while me is in flight, then its answer is discarded', async () => {
+  it.each([{ name: 'given the account changes while me is in flight, then its answer is discarded' }])('$name', async () => {
     // given
     const auth = await restored(null);
     void auth.confirm();
@@ -568,7 +568,7 @@ describe('Auth confirmation', () => {
     expect(http.match(ME)).toHaveLength(output);
   });
 
-  it('given triggers within 30 seconds of a start, then one trailing check runs when they are over', async () => {
+  it.each([{ name: 'given triggers within 30 seconds of a start, then one trailing check runs when they are over' }])('$name', async () => {
     // given
     fakeTimers();
     const auth = await restored();
@@ -589,7 +589,7 @@ describe('Auth confirmation', () => {
     http.expectNone(ME);
   });
 
-  it('given a check in flight, when triggered again, then no second request is opened', async () => {
+  it.each([{ name: 'given a check in flight, when triggered again, then no second request is opened' }])('$name', async () => {
     // given
     fakeTimers();
     const auth = await restored();
@@ -603,7 +603,7 @@ describe('Auth confirmation', () => {
     expect(http.match(ME)).toHaveLength(1);
   });
 
-  it('given no trigger, then nothing polls', async () => {
+  it.each([{ name: 'given no trigger, then nothing polls' }])('$name', async () => {
     // given
     fakeTimers();
     const auth = await restored();
@@ -617,7 +617,7 @@ describe('Auth confirmation', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('given the service is destroyed, then the triggers are no longer heard', async () => {
+  it.each([{ name: 'given the service is destroyed, then the triggers are no longer heard' }])('$name', async () => {
     // given
     const auth = await restored();
     const removeWindow = vi.spyOn(window, 'removeEventListener');
@@ -645,7 +645,7 @@ describe('Auth confirmation', () => {
     expect(auth.status() === 'authenticated').toBe(output);
   });
 
-  it('identityCheck: given no answer in 5 seconds, then it gives up, and it asks only once', async () => {
+  it.each([{ name: 'identityCheck: given no answer in 5 seconds, then it gives up, and it asks only once' }])('$name', async () => {
     // given
     fakeTimers();
     const auth = await restored(null);
@@ -742,7 +742,7 @@ describe('Auth session end', () => {
     expect(navigate).not.toHaveBeenCalled();
   };
 
-  it('given a session end, then nothing happens before the typing pause', async () => {
+  it.each([{ name: 'given a session end, then nothing happens before the typing pause' }])('$name', async () => {
     // given
     const auth = await signedIn();
     // when
@@ -753,7 +753,7 @@ describe('Auth session end', () => {
     await expectUntouched(auth);
   });
 
-  it('given the pause, then the identity is removed, what resumes it is kept and sign-in opens', async () => {
+  it.each([{ name: 'given the pause, then the identity is removed, what resumes it is kept and sign-in opens' }])('$name', async () => {
     // given
     const auth = await signedIn('/sobre');
     const owner = vi.spyOn(work, 'setOwner');
@@ -783,7 +783,7 @@ describe('Auth session end', () => {
     expect(auth.takeSessionEnded()).toBe(false);
   });
 
-  it('given a second 401 while ending, then the session ends once', async () => {
+  it.each([{ name: 'given a second 401 while ending, then the session ends once' }])('$name', async () => {
     // given
     const auth = await signedIn();
     // when
@@ -860,7 +860,7 @@ describe('Auth session end', () => {
     expect(router.url).toBe('/entrar');
   });
 
-  it('given a dirty source that can save, then it is saved before the identity is removed', async () => {
+  it.each([{ name: 'given a dirty source that can save, then it is saved before the identity is removed' }])('$name', async () => {
     // given
     const auth = await signedIn();
     const order: string[] = [];
@@ -911,7 +911,7 @@ describe('Auth session end', () => {
     expect(router.url).toBe('/entrar');
   });
 
-  it('given a me answer that arrives while the session is ending, then it is discarded', async () => {
+  it.each([{ name: 'given a me answer that arrives while the session is ending, then it is discarded' }])('$name', async () => {
     // given
     const auth = await signedIn();
     void auth.confirm();
@@ -929,7 +929,7 @@ describe('Auth session end', () => {
   });
 
   // A device evicted by a sixth sign-in learns it from its next protected 401: the same path.
-  it('given the same account signs in again, then it returns to the saved screen', async () => {
+  it.each([{ name: 'given the same account signs in again, then it returns to the saved screen' }])('$name', async () => {
     // given
     const auth = await signedIn('/sobre');
     await end(auth);
@@ -997,7 +997,7 @@ describe('Auth session end', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('given the app is resumed after the expiry, then the prefill is deleted', async () => {
+  it.each([{ name: 'given the app is resumed after the expiry, then the prefill is deleted' }])('$name', async () => {
     // given
     vi.useFakeTimers({ toFake: ['Date'] });
     await TestBed.inject(AuthMeta).saveLastEmail(me.email);
@@ -1019,7 +1019,7 @@ describe('Auth session end', () => {
   });
 
   // Account scope (FR-021, FR-041): what one account left is never counted for another.
-  it('given rows of one account, when another signs in while they are counted, then none show', async () => {
+  it.each([{ name: 'given rows of one account, when another signs in while they are counted, then none show' }])('$name', async () => {
     // given
     const auth = await signedIn();
     await db().outbox.add({ id: '1', ownerId: me.id });
@@ -1129,7 +1129,7 @@ describe('Auth sign-out', () => {
     expect(router.url).toBe('/entrar');
   };
 
-  it('given the device is offline, then nothing is sent and it says offline', async () => {
+  it.each([{ name: 'given the device is offline, then nothing is sent and it says offline' }])('$name', async () => {
     // given
     const auth = await signedIn();
     connectivity.setOnline(false);
@@ -1141,7 +1141,7 @@ describe('Auth sign-out', () => {
     await expectKept(auth);
   });
 
-  it('given a sign-out, then an empty JSON body is posted', async () => {
+  it.each([{ name: 'given a sign-out, then an empty JSON body is posted' }])('$name', async () => {
     // given
     const auth = await signedIn();
     // when
@@ -1152,7 +1152,7 @@ describe('Auth sign-out', () => {
     expect(request.request.detectContentTypeHeader()).toBe('application/json');
   });
 
-  it('given 204, then identity, prefill and return path go and the work stays', async () => {
+  it.each([{ name: 'given 204, then identity, prefill and return path go and the work stays' }])('$name', async () => {
     // given
     const auth = await signedIn();
     const meta = TestBed.inject(AuthMeta);
@@ -1226,7 +1226,7 @@ describe('Auth sign-out', () => {
     expect(await retried.outcome).toBe('signed-out');
   });
 
-  it('given a sign-out in flight, then another is ignored', async () => {
+  it.each([{ name: 'given a sign-out in flight, then another is ignored' }])('$name', async () => {
     // given
     const auth = await signedIn();
     await send(auth);
@@ -1237,7 +1237,7 @@ describe('Auth sign-out', () => {
     http.expectNone(LOGOUT);
   });
 
-  it('given a protected 401 during the sign-out, then the session ends and 204 still clears', async () => {
+  it.each([{ name: 'given a protected 401 during the sign-out, then the session ends and 204 still clears' }])('$name', async () => {
     // given
     const auth = await signedIn();
     const { outcome, request } = await send(auth);
@@ -1252,7 +1252,7 @@ describe('Auth sign-out', () => {
     await expectCleared(auth);
   });
 
-  it('given a held session end during the sign-out, then settling still resolves', async () => {
+  it.each([{ name: 'given a held session end during the sign-out, then settling still resolves' }])('$name', async () => {
     // given a forced update holding the session end of a protected 401
     const auth = await signedIn();
     const { outcome, request } = await send(auth);
@@ -1272,7 +1272,7 @@ describe('Auth sign-out', () => {
     expect(auth.ending()).toBe(false);
   });
 
-  it('given a me answer during the sign-out, then it is discarded', async () => {
+  it.each([{ name: 'given a me answer during the sign-out, then it is discarded' }])('$name', async () => {
     // given
     const auth = await signedIn();
     const { outcome, request } = await send(auth);
@@ -1288,7 +1288,7 @@ describe('Auth sign-out', () => {
     await expectCleared(auth);
   });
 
-  it('given no sign-out is pending, then settling resolves at once', async () => {
+  it.each([{ name: 'given no sign-out is pending, then settling resolves at once' }])('$name', async () => {
     // given
     const auth = await signedIn();
     // when / then
@@ -1428,7 +1428,7 @@ describe('Auth identity source', () => {
     TestBed.inject(HttpTestingController).expectNone(ME);
   });
 
-  it('given a sign-in, then only the three identity fields are kept from the answers', async () => {
+  it.each([{ name: 'given a sign-in, then only the three identity fields are kept from the answers' }])('$name', async () => {
     // given / when
     await signIn(me);
     // then
@@ -1439,7 +1439,7 @@ describe('Auth identity source', () => {
     expect(JSON.stringify(kept)).not.toContain(PASSWORD.trim());
   });
 
-  it('given a sign-out, then only the account reference stays on the retained work', async () => {
+  it.each([{ name: 'given a sign-out, then only the account reference stays on the retained work' }])('$name', async () => {
     // given
     const auth = await signIn(me);
     await db().outbox.add({ id: '1', ownerId: me.id });
@@ -1452,7 +1452,7 @@ describe('Auth identity source', () => {
     for (const value of [me.name, me.email]) expect(JSON.stringify(kept)).not.toContain(value);
   });
 
-  it("given another person signed in after a sign-out, then offline shows only theirs", async () => {
+  it.each([{ name: "given another person signed in after a sign-out, then offline shows only theirs" }])('$name', async () => {
     // given
     await signOut(await signIn(me));
     start();

@@ -118,7 +118,7 @@ describe('authInterceptor on 401', () => {
     for (const spy of consoles) expect(spy).not.toHaveBeenCalled();
   });
 
-  it('given an earlier local session, then the call carries the session it was sent in', () => {
+  it.each([{ name: 'given an earlier local session, then the call carries the session it was sent in' }])('$name', () => {
     // given
     TestBed.inject(HttpClient)
       .get('/api/v1/me')
@@ -192,7 +192,7 @@ describe('authInterceptor and the version gate', () => {
     expect(error()?.status).toBe(426);
   });
 
-  it('given a redirected 426, then it is ignored', () => {
+  it.each([{ name: 'given a redirected 426, then it is ignored' }])('$name', () => {
     // given
     redirected = true;
     // when

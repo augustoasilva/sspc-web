@@ -57,7 +57,7 @@ describe('SspcBanner', () => {
     expect(host.actions).toBe(output.emits);
   });
 
-  it('given busy with an action, then the action shows the loading state and is disabled', async () => {
+  it.each([{ name: 'given busy with an action, then the action shows the loading state and is disabled' }])('$name', async () => {
     // given
     const { fixture, banner } = await setup({ busy: true });
     // when
@@ -67,7 +67,7 @@ describe('SspcBanner', () => {
     expect(await banner.actionIsDisabled()).toBe(true);
   });
 
-  it('given busy with no action, then it shows a spinner and reports busy', async () => {
+  it.each([{ name: 'given busy with no action, then it shows a spinner and reports busy' }])('$name', async () => {
     // given
     const { fixture, banner } = await setup({ actionLabel: undefined, busy: true });
     // when / then
@@ -76,14 +76,14 @@ describe('SspcBanner', () => {
     await expectNoA11yViolations(fixture.nativeElement.querySelector('sspc-banner') as HTMLElement);
   });
 
-  it('given a long message with an action, then the message is marked to truncate on one line', async () => {
+  it.each([{ name: 'given a long message with an action, then the message is marked to truncate on one line' }])('$name', async () => {
     // given
     const { banner } = await setup({ message: 'Uma mensagem bem longa que precisa ficar em uma linha e deixar a ação visível.' });
     // when / then
     expect(await banner.isMessageTruncated()).toBe(true);
   });
 
-  it('given no action, then the message wraps instead of truncating', async () => {
+  it.each([{ name: 'given no action, then the message wraps instead of truncating' }])('$name', async () => {
     // given
     const { banner } = await setup({ actionLabel: undefined, message: 'Conexão insegura. Abra o endereço HTTPS confiável para instalar e usar offline.' });
     // when / then
@@ -100,7 +100,7 @@ describe('SspcBanner', () => {
     expect(await banner.tone()).toBe(tone);
   });
 
-  it('given no action, then axe reports no violations', async () => {
+  it.each([{ name: 'given no action, then axe reports no violations' }])('$name', async () => {
     // given
     const { fixture } = await setup({ actionLabel: undefined });
     // when / then

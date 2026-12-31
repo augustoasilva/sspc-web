@@ -9,6 +9,7 @@ import {
   provideRouter,
 } from '@angular/router';
 import { useFakeDb } from '@sspc/testing/fake-db';
+import { AppUpdate } from '../app-update';
 import { FakeAuth } from '@sspc/testing/fakes';
 import { SSPC_DB, SspcDb } from '../db/sspc-db';
 import { Auth } from './auth';
@@ -78,7 +79,7 @@ describe('guards', () => {
     expect(saved?.path).toBe(output.saved);
   });
 
-  it('authGuard: given the local read is pending, then it waits for it', async () => {
+  it.each([{ name: 'authGuard: given the local read is pending, then it waits for it' }])('$name', async () => {
     // given
     auth.status.set('restoring');
     let finish: () => void = () => undefined;
@@ -154,14 +155,18 @@ describe('guards', () => {
       input: [true, true],
       output: false,
     },
-  ])('keepTextGuard: $name', ({ input: [ending, dirty], output }) => {
+  ])('keepTextGuard: $name', async ({ input: [ending, dirty], output }) => {
+    // given
+    auth.status.set('authenticated');
+    // given
+    auth.status.set('authenticated');
     // given
     auth.ending.set(ending);
     const source = new FakeUnsavedSource();
     source.dirty.set(dirty);
     TestBed.runInInjectionContext(() => TestBed.inject(UnsavedWork).register(source));
     // when
-    const result = TestBed.runInInjectionContext(() =>
+    const result = await TestBed.runInInjectionContext(() =>
       keepTextGuard(
         null,
         {} as ActivatedRouteSnapshot,
@@ -171,5 +176,53 @@ describe('guards', () => {
     );
     // then
     expect(result).toBe(output);
+  });
+
+  it.each([
+    {
+      name: 'given unsaved text that can be saved, then it is saved and the screen is left',
+      input: { save: 'resolve' as const, forced: false },
+      output: { left: true, dirty: false, blocked: null as string | null },
+    },
+    {
+      name: 'given a save that fails, then the screen is kept and the retry remembered',
+      input: { save: 'reject' as const, forced: false },
+      output: { left: false, dirty: true, blocked: '/sobre' },
+    },
+    {
+      name: 'given a field with no save routine, then ordinary navigation leaves it',
+      input: { save: 'absent' as const, forced: false },
+      output: { left: true, dirty: true, blocked: null },
+    },
+    {
+      name: 'given a required update and a field with no save routine, then the screen is kept',
+      input: { save: 'absent' as const, forced: true },
+      output: { left: false, dirty: true, blocked: '/sobre' },
+    },
+    {
+      name: 'given a required update and a failing save, then the screen is kept',
+      input: { save: 'reject' as const, forced: true },
+      output: { left: false, dirty: true, blocked: '/sobre' },
+    },
+  ])('keepTextGuard: $name', async ({ input, output }) => {
+    // given
+    auth.status.set('authenticated');
+    TestBed.overrideProvider(AppUpdate, { useValue: { forced: () => input.forced } });
+    const source = new FakeUnsavedSource(input.save);
+    const work = TestBed.inject(UnsavedWork);
+    TestBed.runInInjectionContext(() => work.register(source));
+    // when
+    const left = await TestBed.runInInjectionContext(() =>
+      keepTextGuard(
+        null,
+        {} as ActivatedRouteSnapshot,
+        {} as RouterStateSnapshot,
+        { url: '/sobre' } as RouterStateSnapshot,
+      ),
+    );
+    // then
+    expect(left).toBe(output.left);
+    expect(source.dirty()).toBe(output.dirty);
+    expect(work.blockedRoute()).toBe(output.blocked);
   });
 });

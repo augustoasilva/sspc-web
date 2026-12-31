@@ -8,6 +8,7 @@ import {
   effect,
   inject,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -50,7 +51,8 @@ const BANNERS: Record<Failure, { tone: 'info' | 'error'; text: string }> = {
 
 const EMAIL_MAX = 254;
 const PASSWORD_MAX = 128;
-const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+$/;
+// The domain is dot-separated labels, none of them empty.
+const EMAIL_SHAPE = /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)*$/;
 
 // Messages of data-model §Validation rules; empty when the value is acceptable.
 function emailProblem(value: string): string {
@@ -138,9 +140,16 @@ export class LoginPage {
     else if (ended) this.failure.set('session-ended');
     void this.auth.refreshPrefill();
     const { email } = this.form.controls;
+    let kept = false;
     effect(() => {
-      const prefill = this.auth.prefillEmail() ?? '';
-      if (!email.dirty) email.setValue(prefill);
+      const prefill = this.auth.prefillEmail();
+      // What was kept of the ended session has expired or been removed by another view, and
+      // the explanation goes with it.
+      if (kept && prefill === null && untracked(this.failure) === 'session-ended') {
+        this.failure.set(null);
+      }
+      kept = prefill !== null;
+      if (!email.dirty) email.setValue(prefill ?? '');
     });
   }
 
@@ -156,6 +165,8 @@ export class LoginPage {
     this.busy.set(true);
     const result = await this.auth.signIn(email.trim(), password, () => this.clearPassword());
     this.busy.set(false);
+    // A refusal keeps the address that was refused, even if it was edited meanwhile.
+    if (result.outcome === 'invalid-credentials') this.form.controls.email.setValue(email);
     await this.handle(result);
   }
 

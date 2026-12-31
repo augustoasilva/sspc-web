@@ -257,9 +257,12 @@ export class FakeAuth {
     return new Promise<SignOutOutcome>((resolve) => (this.finishSignOut = resolve));
   }
 
-  recheck(): Promise<void> {
+  // What the next recheck answers; false keeps a restored page covered.
+  recheckSafe = true;
+
+  recheck(): Promise<boolean> {
     this.recheckCalls += 1;
-    return Promise.resolve();
+    return Promise.resolve(this.recheckSafe);
   }
 
   signIn(email: string, password: string, onLoginSettled?: () => void): Promise<SignInResult> {

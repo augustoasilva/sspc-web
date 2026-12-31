@@ -5,6 +5,7 @@ import { LucideWifi, LucideWifiOff } from '@lucide/angular';
 import { filter, map } from 'rxjs';
 import { Auth } from './core/auth/auth';
 import { Connectivity } from './core/connectivity';
+import { UnsavedWork } from './core/unsaved-work';
 import { SecureContext } from './core/secure-context';
 import { AppUpdate } from './core/app-update';
 import { SspcAppBar } from './ui/app-bar/app-bar';
@@ -31,6 +32,7 @@ export class App {
   protected readonly secureContext = inject(SecureContext);
   protected readonly update = inject(AppUpdate);
   protected readonly auth = inject(Auth);
+  protected readonly unsaved = inject(UnsavedWork);
   private readonly router = inject(Router);
   private readonly injector = inject(Injector);
 
@@ -85,6 +87,12 @@ export class App {
   protected retryUpdate(): void {
     if (this.update.forced()) this.update.retryForcedUpdate();
     else this.update.tap();
+  }
+
+  // "Tentar de novo" after a screen could not be left.
+  protected retryNavigation(): void {
+    const url = this.unsaved.blockedRoute();
+    if (url) void this.router.navigateByUrl(url);
   }
 
   protected navigate(id: string): void {

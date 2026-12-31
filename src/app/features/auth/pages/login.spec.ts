@@ -1,10 +1,16 @@
 // Table-driven spec for the sign-in page (data-model §Validation rules, FR-001 to FR-004, FR-008,
 // FR-037, FR-040), driven through the harnesses of the ui components.
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { Auth, SignInResult } from '@sspc/core/auth/auth';
+import { AppUpdate } from '@sspc/core/app-update';
+import { authInterceptor } from '@sspc/core/auth/auth-interceptor';
+import { SSPC_DB, SspcDb } from '@sspc/core/db/sspc-db';
 import { SecureContext } from '@sspc/core/secure-context';
+import { useFakeDb } from '@sspc/testing/fake-db';
 import { expectNoA11yViolations } from '@sspc/testing/a11y';
 import { FakeAuth, FakeSecureContext } from '@sspc/testing/fakes';
 import { BannerHarness } from '@sspc/ui/banner/banner.harness';
@@ -12,6 +18,7 @@ import { ButtonHarness } from '@sspc/ui/button/button.harness';
 import { FormErrorHarness } from '@sspc/ui/form-error/form-error.harness';
 import { TextFieldHarness } from '@sspc/ui/text-field/text-field.harness';
 import { LoginPage } from './login';
+import { LoginHarness } from './login.harness';
 
 const EMAIL = 'nome@example.com';
 const PASSWORD = '  synthetic  ';
@@ -37,6 +44,7 @@ async function setup(options: { secure?: boolean; ended?: boolean; prefill?: str
   const loader = TestbedHarnessEnvironment.loader(fixture);
   const [email, password] = await loader.getAllHarnesses(TextFieldHarness);
   const button = await loader.getHarness(ButtonHarness);
+  const page = await TestbedHarnessEnvironment.harnessForFixture(fixture, LoginHarness);
   const errors = async () => {
     const all = await loader.getAllHarnesses(FormErrorHarness);
     return Promise.all(all.map((error) => error.message()));
@@ -64,6 +72,7 @@ async function setup(options: { secure?: boolean; ended?: boolean; prefill?: str
     email,
     password,
     button,
+    page,
     errors,
     fill,
     banners,
@@ -96,6 +105,11 @@ describe('LoginPage', () => {
       input: { email: 'nome', password: PASSWORD },
       output: ['Digite um e-mail válido.', ''],
     },
+    ...['nome@example..com', 'nome@.example.com', 'nome@example.com.'].map((email) => ({
+      name: `given the malformed domain of ${email}, then the email field says so`,
+      input: { email, password: PASSWORD },
+      output: ['Digite um e-mail válido.', ''],
+    })),
     {
       name: 'given an email over 254 characters, then it is refused and kept whole',
       input: { email: longEmail, password: PASSWORD },
@@ -121,7 +135,7 @@ describe('LoginPage', () => {
     expect(await password.attribute('aria-invalid')).toBe(output[1] ? 'true' : null);
   });
 
-  it('given a field error, when the person edits the field, then the error goes away', async () => {
+  it.each([{ name: 'given a field error, when the person edits the field, then the error goes away' }])('$name', async () => {
     // given
     const { button, errors, email } = await setup();
     await button.click();
@@ -131,7 +145,7 @@ describe('LoginPage', () => {
     expect((await errors())[0]).toBe('');
   });
 
-  it('given valid fields, then the email is trimmed and the password is not', async () => {
+  it.each([{ name: 'given valid fields, then the email is trimmed and the password is not' }])('$name', async () => {
     // given
     const { auth, button, fill } = await setup();
     await fill(`  ${EMAIL}  `, PASSWORD);
@@ -141,7 +155,7 @@ describe('LoginPage', () => {
     expect(auth.signInCalls).toEqual([{ email: EMAIL, password: PASSWORD }]);
   });
 
-  it('given a request in flight, then the button is busy, ignores a second submit and keeps the fields', async () => {
+  it.each([{ name: 'given a request in flight, then the button is busy, ignores a second submit and keeps the fields' }])('$name', async () => {
     // given
     const { auth, button, fill, email, password } = await setup();
     await fill(EMAIL, PASSWORD);
@@ -156,7 +170,7 @@ describe('LoginPage', () => {
     expect(await password.value()).toBe(PASSWORD);
   });
 
-  it('given the login request has ended, then the password is cleared before any identity step', async () => {
+  it.each([{ name: 'given the login request has ended, then the password is cleared before any identity step' }])('$name', async () => {
     // given
     const { auth, button, fill, password, navigate } = await setup();
     await fill(EMAIL, PASSWORD);
@@ -186,18 +200,18 @@ describe('LoginPage', () => {
     expect(navigate).toHaveBeenCalledWith(output, { replaceUrl: true });
   });
 
-  it('given a typed password, when the person leaves the screen, then it is cleared', async () => {
+  it.each([{ name: 'given a typed password, when the person leaves the screen, then it is cleared' }])('$name', async () => {
     // given
-    const { fixture, fill } = await setup();
+    const { fixture, fill, page } = await setup();
     await fill(EMAIL, PASSWORD);
-    const input = fixture.nativeElement.querySelector('input[autocomplete="current-password"]');
+    const input = await page.passwordElement();
     // when
     fixture.destroy();
     // then
     expect((input as HTMLInputElement).value).toBe('');
   });
 
-  it('given the page, then the fields are set up for the password manager', async () => {
+  it.each([{ name: 'given the page, then the fields are set up for the password manager' }])('$name', async () => {
     // given / when
     const { email, password } = await setup();
     // then
@@ -212,17 +226,17 @@ describe('LoginPage', () => {
     expect(await password.attribute('onpaste')).toBeNull();
   });
 
-  it('given the page, then it names no account holder and loads nothing from another origin', async () => {
+  it.each([{ name: 'given the page, then it names no account holder and loads nothing from another origin' }])('$name', async () => {
     // given / when
-    const { root } = await setup();
+    const { root, page } = await setup();
     // then
     expect(root.textContent).toContain('Acesso restrito.');
     expect(root.textContent).not.toMatch(/ilzy|augusto|@sosaio/i);
-    expect(root.querySelectorAll('[src], [href], link, script, iframe').length).toBe(0);
-    expect(root.querySelectorAll('.sspc-login__ornament').length).toBeLessThanOrEqual(5);
+    expect(await page.externalReferenceCount()).toBe(0);
+    expect(await page.ornamentCount()).toBeLessThanOrEqual(5);
   });
 
-  it('given an empty and an invalid form, then axe finds no violation', async () => {
+  it.each([{ name: 'given an empty and an invalid form, then axe finds no violation' }])('$name', async () => {
     // given
     const { root, button } = await setup();
     await expectNoA11yViolations(root);
@@ -232,11 +246,11 @@ describe('LoginPage', () => {
     await expectNoA11yViolations(root);
   });
 
-  it('given the keyboard resizes the viewport, then the focused field is scrolled into view', async () => {
+  it.each([{ name: 'given the keyboard resizes the viewport, then the focused field is scrolled into view' }])('$name', async () => {
     // given
     const viewport = Object.assign(new EventTarget(), { height: 400, offsetTop: 0 });
     Object.defineProperty(window, 'visualViewport', { configurable: true, value: viewport });
-    const { root, password } = await setup();
+    const { password, page } = await setup();
     const scrolled: Element[] = [];
     Element.prototype.scrollIntoView = function (this: Element) {
       scrolled.push(this);
@@ -245,7 +259,7 @@ describe('LoginPage', () => {
     // when
     viewport.dispatchEvent(new Event('resize'));
     // then
-    const submit = root.querySelector('button[type="submit"]');
+    const submit = await page.submitElement();
     expect(scrolled).toEqual([submit, document.activeElement]);
     delete (Element.prototype as Partial<Element>).scrollIntoView;
   });
@@ -301,15 +315,13 @@ describe('LoginPage failure banners', () => {
     },
   ])('$name', async ({ input, output }) => {
     // given
-    const { banners, submit, root, button } = await setup();
+    const { banners, submit, root, button, page } = await setup();
     // when
     await submit(input);
     // then
     expect(await shown(banners)).toEqual(output);
     expect(await button.isDisabled()).toBe(false);
-    expect(root.querySelector('[data-slot="login-banner"] sspc-banner') !== null).toBe(
-      output.length > 0,
-    );
+    expect(await page.hasBannerInItsSlot()).toBe(output.length > 0);
     await expectNoA11yViolations(root);
   });
 
@@ -331,7 +343,21 @@ describe('LoginPage failure banners', () => {
     expect(await button.isLoading()).toBe(false);
   });
 
-  it('given a banner, when the form is submitted again, then the banner goes away', async () => {
+  it.each([{ name: 'given the address is edited while busy, then a refusal keeps the submitted one' }])('$name', async () => {
+    // given
+    const { fixture, auth, button, fill, email } = await setup();
+    await fill(EMAIL, PASSWORD);
+    await button.click();
+    await email.setValue('outro@example.com');
+    // when
+    auth.settle();
+    auth.answer({ outcome: 'invalid-credentials' });
+    await fixture.whenStable();
+    // then
+    expect(await email.value()).toBe(EMAIL);
+  });
+
+  it.each([{ name: 'given a banner, when the form is submitted again, then the banner goes away' }])('$name', async () => {
     // given
     const { banners, submit, fill, button } = await setup();
     await submit({ outcome: 'unavailable' });
@@ -342,14 +368,14 @@ describe('LoginPage failure banners', () => {
     expect(await shown(banners)).toEqual([]);
   });
 
-  it('given an insecure origin, then the notice shows before anything is typed', async () => {
+  it.each([{ name: 'given an insecure origin, then the notice shows before anything is typed' }])('$name', async () => {
     // given / when
     const { banners } = await setup({ secure: false });
     // then
     expect(await shown(banners)).toEqual(banner('error', 'Para entrar, use uma conexão segura.'));
   });
 
-  it('given a wait, then submit is disabled for all of it with a countdown and no retry', async () => {
+  it.each([{ name: 'given a wait, then submit is disabled for all of it with a countdown and no retry' }])('$name', async () => {
     // given
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
     const { fixture, auth, banners, submit, fill, button, password } = await setup();
@@ -431,10 +457,70 @@ describe('LoginPage after an ended session', () => {
     expect(await email.value()).toBe(output);
   });
 
-  it('given an insecure origin, then its notice wins over the ended session', async () => {
+  it.each([{ name: 'given what was kept goes away, then the explanation goes with it' }])('$name', async () => {
+    // given
+    const { auth, banners, email, fixture } = await setup({ ended: true, prefill: EMAIL });
+    await fixture.whenStable();
+    // when
+    auth.prefillEmail.set(null);
+    await fixture.whenStable();
+    // then
+    expect(await texts(banners)).toEqual([]);
+    expect(await email.value()).toBe('');
+  });
+
+  it.each([{ name: 'given an insecure origin, then its notice wins over the ended session' }])('$name', async () => {
     // given / when
     const { banners } = await setup({ secure: false, ended: true });
     // then
     expect(await texts(banners)).toEqual([['error', 'Para entrar, use uma conexão segura.']]);
+  });
+});
+
+// A `426` on the login request itself, through the real Auth and interceptor (FR-008).
+describe('LoginPage when sign-in is refused as too old', () => {
+  const db = useFakeDb((options) => new SspcDb(options));
+
+  afterEach(() => document.body.replaceChildren());
+
+  it.each([{ name: 'given a 426, then the password is cleared and masked before the update starts' }])('$name', async () => {
+    // given
+    const seen: { value: string; type: string }[] = [];
+    let pending: Promise<void> | undefined;
+    const update = {
+      forceUpdate: () => {
+        const input = passwordInput as HTMLInputElement;
+        seen.push({ value: input.value, type: input.type });
+        return (pending = Promise.resolve());
+      },
+    };
+    TestBed.configureTestingModule({
+      imports: [LoginPage],
+      providers: [
+        provideRouter([]),
+        provideHttpClient(withInterceptors([authInterceptor])),
+        provideHttpClientTesting(),
+        { provide: SSPC_DB, useFactory: db },
+        { provide: SecureContext, useValue: new FakeSecureContext() },
+        { provide: AppUpdate, useValue: update },
+      ],
+    });
+    const fixture = TestBed.createComponent(LoginPage);
+    document.body.appendChild(fixture.nativeElement);
+    const loader = TestbedHarnessEnvironment.loader(fixture);
+    const [email, password] = await loader.getAllHarnesses(TextFieldHarness);
+    await email.setValue(EMAIL);
+    await password.setValue(PASSWORD);
+    await password.toggleReveal();
+    const page = await TestbedHarnessEnvironment.harnessForFixture(fixture, LoginHarness);
+    const passwordInput = await page.passwordElement();
+    await (await loader.getHarness(ButtonHarness)).click();
+    // when
+    TestBed.inject(HttpTestingController)
+      .expectOne('/api/v1/auth/login')
+      .flush(null, { status: 426, statusText: 'x' });
+    await pending;
+    // then
+    expect(seen).toEqual([{ value: '', type: 'password' }]);
   });
 });

@@ -1,7 +1,7 @@
 // Who is signed in (contracts/auth-client.md, data-model §AuthStatus). The saved identity is a
 // local copy; the password is only an argument and a request body. Nothing is logged, and no
 // error object is kept (FR-044).
-import { HttpClient, HttpErrorResponse, HttpResponse } from '@angular/common/http';
+import { HttpClient, HttpContext, HttpErrorResponse, HttpResponse } from '@angular/common/http';
 import { DestroyRef, Injectable, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { firstValueFrom, timeout } from 'rxjs';
@@ -12,6 +12,7 @@ import { TypingPause } from '../typing-pause';
 import { UnsavedWork } from '../unsaved-work';
 import { AUTH_CHANNEL } from './auth-channel';
 import { AuthMeta, SavedUser } from './auth-meta';
+import { BEFORE_UPDATE } from './before-update';
 import { isRouteIn, validateReturnPath } from './return-path';
 
 type LoginRequest = components['schemas']['LoginRequest'];
@@ -71,6 +72,8 @@ export class Auth {
   private signingOut = false;
   // The records a session end is writing, and the logout that has been sent.
   private forgetting: Promise<void> = Promise.resolve();
+  // Settles when the transition under way, if any, is over.
+  private ended: Promise<void> = Promise.resolve();
   private sentSignOut: Promise<unknown> | undefined;
   private sessionExpired = false;
   private held = false;
@@ -148,19 +151,28 @@ export class Auth {
   }
 
   // Asked when another view signed out or this page came back from the back-forward cache:
-  // does the saved copy still name the person shown? It makes no request.
-  async recheck(): Promise<void> {
+  // does the saved copy still name the person shown? It makes no request. False when that
+  // cannot be told, so that nothing private is uncovered.
+  async recheck(): Promise<boolean> {
     await this.restore();
+    await this.ended;
     const shown = this.userState();
-    if (!shown || this.endingState()) return;
+    if (!shown) {
+      // A guest screen: what was kept for an ended session may have gone meanwhile.
+      await this.refreshPrefill();
+      if (this.prefillState() === null) this.sessionExpired = false;
+      return true;
+    }
     let saved: SavedUser | null;
     try {
       saved = await this.meta.readUser();
     } catch {
-      return;
+      return false;
     }
-    if (saved?.id === shown.id || this.endingState()) return;
-    await this.end(() => this.leave(saved));
+    // A transition that started during the read is waited for, and the question asked again.
+    if (this.endingState() || this.userState()?.id !== shown.id) return this.recheck();
+    if (saved?.id !== shown.id) await this.end(() => this.leave(saved));
+    return true;
   }
 
   // Queried at the moment of the request (FR-024).
@@ -246,7 +258,7 @@ export class Auth {
     if (!this.connectivity.online()) return { outcome: 'offline' };
     this.signingIn = true;
     try {
-      const failure = await this.logIn({ email: email.trim(), password });
+      const failure = await this.logIn({ email: email.trim(), password }, onLoginSettled);
       onLoginSettled?.();
       return failure ?? (await this.identify());
     } finally {
@@ -254,29 +266,39 @@ export class Auth {
     }
   }
 
+  // The identity is read first, so that a signed-in person waits for nothing else (FR-009).
   private async readSaved(): Promise<void> {
     try {
-      await this.refreshPrefill();
       const user = await this.meta.readUser();
       if (user) {
         this.establish(user);
+        void this.refreshPrefill();
         return;
       }
     } catch {
       // Storage that cannot be read holds no identity.
     }
+    // A guest sees nothing that has expired.
+    await this.refreshPrefill();
     this.statusState.set('unauthenticated');
   }
 
   // Null when the server accepted the credentials.
-  private async logIn(body: LoginRequest): Promise<SignInResult | null> {
+  private async logIn(
+    body: LoginRequest,
+    beforeUpdate: () => void = () => undefined,
+  ): Promise<SignInResult | null> {
     try {
       const response = await firstValueFrom(
         this.http
-          .post('/api/v1/auth/login', body, { observe: 'response' })
+          .post('/api/v1/auth/login', body, {
+            observe: 'response',
+            redirect: 'error',
+            context: new HttpContext().set(BEFORE_UPDATE, beforeUpdate),
+          })
           .pipe(timeout(LOGIN_TIMEOUT_MS)),
       );
-      return isRedirected(response) ? { outcome: 'unavailable' } : null;
+      return response.status !== 204 || isRedirected(response) ? { outcome: 'unavailable' } : null;
     } catch (error) {
       return loginFailure(error);
     }
@@ -285,7 +307,9 @@ export class Auth {
   // The single flight of everything that ends the local session.
   private end(steps: () => Promise<void>): Promise<void> {
     this.endingState.set(true);
-    return steps().finally(() => this.endingState.set(false));
+    const run = steps().finally(() => this.endingState.set(false));
+    this.ended = run.catch(() => undefined);
+    return run;
   }
 
   private async endSession(): Promise<void> {
@@ -332,7 +356,7 @@ export class Auth {
     try {
       const response = await firstValueFrom(
         this.http
-          .post('/api/v1/auth/logout', {}, { observe: 'response' })
+          .post('/api/v1/auth/logout', {}, { observe: 'response', redirect: 'error' })
           .pipe(timeout(LOGOUT_TIMEOUT_MS)),
       );
       if (response.status !== 204 || isRedirected(response)) return 'failed';
@@ -349,13 +373,10 @@ export class Auth {
     // so only its writes are waited for. The new generation stops the rest of it.
     this.generationState.update((current) => current + 1);
     await this.forgetting.catch(() => undefined);
-    for (const remove of [
-      () => this.meta.removeUser(),
-      () => this.meta.removeLastEmail(),
-      () => this.meta.removeReturnTo(),
-    ]) {
-      await remove().catch(() => undefined);
-    }
+    // A removal that fails stays pending in `AuthMeta`, which hides the record until it goes.
+    await this.meta.removeUser();
+    await this.meta.removeLastEmail();
+    await this.meta.removeReturnTo();
     await this.refreshPrefill();
     await this.unsaved.flushAll();
     this.sessionExpired = false;
@@ -381,21 +402,72 @@ export class Auth {
     try {
       const user = await this.fetchMe(timeoutMs);
       if (!user || stale()) return;
-      if (!isSameUser(this.userState(), user)) await this.meta.saveUser(user);
+      const shown = this.userState();
+      if (shown && shown.id !== user.id) {
+        await this.end(() => this.switchTo(user, generation));
+        return;
+      }
+      if (!isSameUser(shown, user)) await this.meta.saveUser(user);
       if (stale()) return;
       this.establish(user);
       this.confirmedState.set(true);
+      if (!shown) await this.leaveSignIn(user);
     } catch {
       // Not an answer about the session: everything stays as it is (FR-015).
     }
   }
 
+  // Another account answers for the cookie: what the person shown typed is saved under their
+  // own account before anything changes hands (FR-020, FR-021).
+  private async switchTo(next: SavedUser, generation: number): Promise<void> {
+    const current = () =>
+      generation === this.generationState() && this.statusState() === 'authenticated';
+    await this.saveTypedText();
+    if (!current()) return;
+    await this.meta.saveUser(next);
+    // What was typed while the record was written.
+    await this.saveTypedText();
+    if (!current()) return;
+    this.establish(next);
+    this.confirmedState.set(true);
+  }
+
+  // A background answer signed a guest in while the sign-in screen showed (FR-007).
+  private async leaveSignIn(user: SavedUser): Promise<void> {
+    const onSignIn = () =>
+      !this.router.currentNavigation() && this.router.url.split(/[?#]/)[0] === '/entrar';
+    if (!onSignIn()) return;
+    const generation = this.generationState();
+    const returnTo = await this.readReturnPath(user.id).catch(() => null);
+    const overtaken = () => this.signingIn || generation !== this.generationState();
+    if (overtaken()) return;
+    await this.forgetArrival();
+    if (overtaken() || !onSignIn()) return;
+    await this.router.navigateByUrl(returnTo ?? '/', { replaceUrl: true });
+  }
+
+  // Where this account asked to go, if it is still a screen of the app.
+  private async readReturnPath(userId: string): Promise<string | null> {
+    const returnTo = await this.meta.readReturnTo(userId);
+    return validateReturnPath(returnTo, (path) => isRouteIn(this.router.config, path));
+  }
+
+  // Once someone is in, what was kept to get them in goes.
+  private async forgetArrival(): Promise<void> {
+    await this.meta.removeLastEmail();
+    await this.meta.removeReturnTo();
+    this.sessionExpired = false;
+    await this.refreshPrefill();
+  }
+
   // Null when the answer is not the identity.
   private async fetchMe(timeoutMs: number): Promise<SavedUser | null> {
     const response = await firstValueFrom(
-      this.http.get<unknown>('/api/v1/me', { observe: 'response' }).pipe(timeout(timeoutMs)),
+      this.http
+        .get<unknown>('/api/v1/me', { observe: 'response', redirect: 'error' })
+        .pipe(timeout(timeoutMs)),
     );
-    return isRedirected(response) ? null : readMe(response.body);
+    return response.status !== 200 || isRedirected(response) ? null : readMe(response.body);
   }
 
   // Asks who signed in; only a complete answer saves anything.
@@ -403,18 +475,12 @@ export class Auth {
     try {
       const user = await this.fetchMe(ME_TIMEOUT_MS);
       if (!user) return { outcome: 'unavailable' };
-      const returnTo = await this.meta.readReturnTo(user.id);
+      const returnTo = await this.readReturnPath(user.id);
       await this.meta.saveUser(user);
-      await this.meta.removeLastEmail();
-      await this.meta.removeReturnTo();
+      await this.forgetArrival();
       this.establish(user);
       this.confirmedState.set(true);
-      this.sessionExpired = false;
-      await this.refreshPrefill();
-      return {
-        outcome: 'ok',
-        returnTo: validateReturnPath(returnTo, (path) => isRouteIn(this.router.config, path)),
-      };
+      return { outcome: 'ok', returnTo };
     } catch {
       return { outcome: 'unavailable' };
     }

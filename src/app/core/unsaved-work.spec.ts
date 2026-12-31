@@ -51,7 +51,7 @@ describe('UnsavedWork', () => {
     expect(work.hasUnsaved()).toBe(output);
   });
 
-  it('given a dirty source, when it is destroyed, then hasUnsaved becomes false', () => {
+  it.each([{ name: 'given a dirty source, when it is destroyed, then hasUnsaved becomes false' }])('$name', () => {
     // given
     const work = TestBed.inject(UnsavedWork);
     const destroyRef = fakeDestroyRef();
@@ -63,7 +63,7 @@ describe('UnsavedWork', () => {
     expect(work.hasUnsaved()).toBe(false);
   });
 
-  it('given a source is dirty, when its text is saved, then hasUnsaved becomes false', () => {
+  it.each([{ name: 'given a source is dirty, when its text is saved, then hasUnsaved becomes false' }])('$name', () => {
     // given
     const work = TestBed.inject(UnsavedWork);
     const dirty = signal(true);
@@ -106,7 +106,7 @@ describe('UnsavedWork.flushAll', () => {
     expect(source.dirty()).toBe(output.dirty);
   });
 
-  it('given a source still dirty after its routine, then it is blocked', async () => {
+  it.each([{ name: 'given a source still dirty after its routine, then it is blocked' }])('$name', async () => {
     // given
     const work = TestBed.inject(UnsavedWork);
     const source = { dirty: signal(true), flush: () => Promise.resolve() };
